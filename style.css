@@ -504,6 +504,7 @@ button.link { background: none; border: 0; padding: 4px; color: #8fb8ff; text-de
 .chave { display: flex; gap: 14px; margin-top: 14px; align-items: stretch; }
 .chave-col { display: flex; flex-direction: column; justify-content: space-around; gap: 10px; min-width: 170px; }
 .chave-col > small { color: var(--suave); text-align: center; font-weight: 700; }
+.chave-col > small.chave-terceiro { margin-top: 8px; color: #d9a066; }
 .chave-jogo { padding: 8px; border-radius: 8px; background: var(--card2); border: 1px solid var(--borda); display: flex; flex-direction: column; gap: 3px; }
 .chave-jogo.ao-vivo { border-color: #d4a93a; box-shadow: 0 0 0 2px rgba(212, 169, 58, 0.25); }
 .chave-jogo.vazio { color: var(--suave); font-size: 13px; text-align: center; opacity: 0.6; }

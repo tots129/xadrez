@@ -576,16 +576,25 @@ function iniciarLocal() {
   atualizarStatus();
 }
 
+// Bot "do meu nível": ELO 0–299 → nível 2, e sobe 1 nível a cada 200 pontos (1700+ → nível 10)
+function nivelPeloElo() {
+  if (!conta) return 4;
+  const elo = Number(conta.elo) || 0;
+  return Math.max(2, Math.min(10, 2 + Math.floor((elo - 100) / 200)));
+}
+
 function iniciarBot() {
   modo = 'bot';
   minhaCor = $('cor-bot').value === 'aleatorio' ? (Math.random() < 0.5 ? 'w' : 'b') : $('cor-bot').value;
-  nivel = Number($('nivel-bot').value);
+  const peloElo = $('nivel-bot').value === 'elo';
+  nivel = peloElo ? nivelPeloElo() : Number($('nivel-bot').value);
   orientacao = minhaCor;
   jogo = new Chess();
   ativo = true;
   prepararTelaDeJogo();
   iniciarRelogio($('relogio-bot').value);
-  $('info').textContent = `Você joga de ${minhaCor === 'w' ? 'brancas' : 'pretas'}.`;
+  $('info').textContent = `Você joga de ${minhaCor === 'w' ? 'brancas' : 'pretas'}.` +
+    (peloElo ? (conta ? ` 🎯 Bot nível ${nivel}, escolhido pelo seu ELO (${conta.elo ?? 0}).` : ` 🎯 Bot nível ${nivel}. Entre na sua conta para o bot seguir o seu ELO.`) : '');
   SONS.inicio();
   renderizar();
   atualizarStatus();
@@ -1672,7 +1681,7 @@ function conectar() {
     }
     $('codigo-sala').textContent = s.codigo;
     const tempo = s.base ? ` · ⏱ ${s.base / 60000} min${s.incremento ? ` + ${s.incremento / 1000}s` : ''}` : '';
-    $('info').textContent = (s.torneio ? `🏟️ ${s.torneio.nome} · rodada ${s.torneio.rodada} · ` : `Sala ${s.codigo} · `) +
+    $('info').textContent = (s.torneio ? `🏟️ ${s.torneio.nome} · ${s.torneio.rodada} · ` : `Sala ${s.codigo} · `) +
       `Você joga de ${s.cor === 'w' ? 'brancas' : 'pretas'}${tempo}`;
     if (s.torneio) $('convite').hidden = true; // no torneio o oponente já foi chamado
 
@@ -3299,11 +3308,27 @@ async function mostrarTorneio(id) {
   info.textContent = `Mata-mata · ⏱ ${t.minutos} min${t.incremento ? ` + ${t.incremento}s` : ''} · até ${t.maximo} jogadores · ` +
     'empate: quem jogou de pretas avança · quem não aparecer em 3 minutos perde por W.O.';
   el.append(h, info);
-  if (t.vencedor_nome) {
-    const c = document.createElement('p');
-    c.className = 'campeao';
-    c.textContent = `🏆 Campeão: ${t.vencedor_nome}`;
-    el.appendChild(c);
+  // Pódio: 1º = vencedor da final, 2º = quem perdeu a final, 3º = vencedor da disputa de 3º lugar
+  if (t.partidas.length) {
+    const tot = Math.round(Math.log2(t.partidas.filter((p) => p.rodada === 1).length * 2));
+    const fin = t.partidas.find((p) => p.rodada === tot && p.posicao === 0);
+    const ter = tot >= 2 && t.partidas.find((p) => p.rodada === tot && p.posicao === 1);
+    const perdeu = (p) => (p.vencedor_id === p.branco_id ? p.preto_nome : p.branco_nome);
+    const podio = [];
+    if (fin?.estado === 'terminada') podio.push(`🥇 ${fin.vencedor_nome}`, `🥈 ${perdeu(fin)}`);
+    if (ter?.estado === 'terminada') podio.push(`🥉 ${ter.vencedor_nome}`);
+    else if (fin?.estado === 'terminada' && !ter && tot >= 2) {
+      // Sem disputa de 3º (uma semifinal foi folga, ou torneio antigo): 3º é quem perdeu semifinal de verdade
+      for (const semi of t.partidas.filter((p) => p.rodada === tot - 1 && p.branco_id && p.preto_id && p.vencedor_id)) {
+        podio.push(`🥉 ${perdeu(semi)}`);
+      }
+    }
+    if (podio.length) {
+      const c = document.createElement('p');
+      c.className = 'campeao';
+      c.textContent = podio.join('   ');
+      el.appendChild(c);
+    }
   }
 
   // Botões
@@ -3355,8 +3380,16 @@ async function mostrarTorneio(id) {
     col.appendChild(tit);
     const partidas = t.partidas.filter((p) => p.rodada === r);
     const qtd = primeira / 2 ** (r - 1);
-    for (let pos = 0; pos < qtd; pos++) {
+    // Na coluna da final também entra a disputa de 3º lugar (posição 1), se existir
+    const temTerceiro = r === total && total >= 2 && partidas.some((x) => x.posicao === 1);
+    for (let pos = 0; pos < qtd + (temTerceiro ? 1 : 0); pos++) {
       const p = partidas.find((x) => x.posicao === pos);
+      if (pos === 1 && temTerceiro) {
+        const t3 = document.createElement('small');
+        t3.className = 'chave-terceiro';
+        t3.textContent = '🥉 Disputa de 3º lugar';
+        col.appendChild(t3);
+      }
       const card = document.createElement('div');
       card.className = 'chave-jogo' + (p?.estado === 'jogando' ? ' ao-vivo' : '');
       if (!p) {

@@ -322,7 +322,9 @@ function jogadorSaiu(socket, imediato) {
     }
     io.to(codigo).emit('oponente-saiu');
     sala.jogadores[cor] = null;
-    if (!sala.jogadores[outra(cor)]?.conectado) apagarSala(codigo);
+    // Sala de torneio que ainda não começou fica aberta (o jogador pode voltar; o W.O. de 3 min cuida do resto)
+    const torneioEsperando = sala.torneio && !sala.iniciada;
+    if (!sala.jogadores[outra(cor)]?.conectado && !torneioEsperando) apagarSala(codigo);
   };
 
   if (imediato) return desistir();

@@ -12,9 +12,13 @@ export function iniciarTorneios({ io, salas, criarSala, apagarSala, avisar }) {
 
   /* ---------- Montar e andar com o chaveamento ---------- */
   async function abrirPartida(p, torneio) {
+    const [{ n: primeira }] = await q('SELECT count(*)::int AS n FROM torneio_partidas WHERE torneio_id = $1 AND rodada = 1', [torneio.id]);
+    const total = Math.round(Math.log2(primeira * 2));
+    const fase = p.rodada === total ? (p.posicao === 1 ? 'disputa de 3º lugar' : 'final')
+      : p.rodada === total - 1 ? 'semifinal' : p.rodada === total - 2 ? 'quartas' : `rodada ${p.rodada}`;
     const { codigo, sala } = criarSala(torneio.minutos, torneio.incremento);
     sala.reservado = { w: p.branco_id, b: p.preto_id };
-    sala.torneio = { torneioId: torneio.id, partidaId: p.id, nome: torneio.nome, rodada: p.rodada };
+    sala.torneio = { torneioId: torneio.id, partidaId: p.id, nome: torneio.nome, rodada: fase };
     await q("UPDATE torneio_partidas SET sala = $2, estado = 'jogando' WHERE id = $1", [p.id, codigo]);
     for (const [id, oponente] of [[p.branco_id, p.preto_nome], [p.preto_id, p.branco_nome]]) {
       avisar(id, 'torneio-partida', { torneio: torneio.nome, codigo, oponente });
@@ -54,11 +58,40 @@ export function iniciarTorneios({ io, salas, criarSala, apagarSala, avisar }) {
     const partidas = await q('SELECT * FROM torneio_partidas WHERE torneio_id = $1 ORDER BY rodada, posicao', [torneioId]);
     const primeiraRodada = partidas.filter((p) => p.rodada === 1).length;
     const totalRodadas = Math.round(Math.log2(primeiraRodada * 2));
-    const final = partidas.find((p) => p.rodada === totalRodadas);
-    if (final?.estado === 'terminada') {
-      await q("UPDATE torneios SET estado = 'terminado', vencedor_id = $2, vencedor_nome = $3 WHERE id = $1", [t.id, final.vencedor_id, final.vencedor_nome]);
-      await darConquista(final.vencedor_id, 'torneio');
-      io.emit('torneio-campeao', { torneio: t.nome, nome: final.vencedor_nome });
+    const final = partidas.find((p) => p.rodada === totalRodadas && p.posicao === 0);
+    const terceiro = partidas.find((p) => p.rodada === totalRodadas && p.posicao === 1);
+
+    // Disputa de 3º lugar: os dois que perderam nas semifinais (só se as duas semis tiveram jogo de verdade)
+    if (totalRodadas >= 2 && !terceiro) {
+      const semis = partidas.filter((p) => p.rodada === totalRodadas - 1);
+      const perdedor = (p) => (p.vencedor_id === p.branco_id ? [p.preto_id, p.preto_nome] : [p.branco_id, p.branco_nome]);
+      if (semis.length === 2 && semis.every((p) => p.estado === 'terminada' && p.branco_id && p.preto_id)) {
+        const [a, b] = Math.random() < 0.5 ? [perdedor(semis[0]), perdedor(semis[1])] : [perdedor(semis[1]), perdedor(semis[0])];
+        const [nova] = await q(
+          `INSERT INTO torneio_partidas (torneio_id, rodada, posicao, branco_id, branco_nome, preto_id, preto_nome)
+           VALUES ($1, $2, 1, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING *`,
+          [t.id, totalRodadas, a[0], a[1], b[0], b[1]]
+        );
+        if (nova) {
+          partidas.push(nova);
+          await abrirPartida(nova, t);
+        }
+      }
+    }
+
+    // Final acabou: anuncia o campeão (uma vez só)
+    if (final?.estado === 'terminada' && !t.vencedor_id) {
+      const [mudou] = await q('UPDATE torneios SET vencedor_id = $2, vencedor_nome = $3 WHERE id = $1 AND vencedor_id IS NULL RETURNING id',
+        [t.id, final.vencedor_id, final.vencedor_nome]);
+      if (mudou) {
+        await darConquista(final.vencedor_id, 'torneio');
+        io.emit('torneio-campeao', { torneio: t.nome, nome: final.vencedor_nome });
+      }
+    }
+    // O torneio só termina quando a final e a disputa de 3º lugar (se houver) acabarem
+    const disputa3 = partidas.find((p) => p.rodada === totalRodadas && p.posicao === 1);
+    if (final?.estado === 'terminada' && (!disputa3 || disputa3.estado === 'terminada')) {
+      await q("UPDATE torneios SET estado = 'terminado' WHERE id = $1", [t.id]);
       return avisarTodos(t.id);
     }
     for (let r = 1; r < totalRodadas; r++) {

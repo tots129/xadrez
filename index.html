@@ -407,7 +407,15 @@
           <option value="16">até 16 jogadores</option>
           <option value="32">até 32 jogadores</option>
         </select>
-        <button type="submit" class="destaque">➕ Criar torneio</button>
+        <label class="tn-campo">ELO mín.
+          <input id="tn-elo-min" type="number" min="0" max="4000" step="1" placeholder="sem" title="Deixe vazio para não ter mínimo" />
+        </label>
+        <label class="tn-campo">ELO máx.
+          <input id="tn-elo-max" type="number" min="0" max="4000" step="1" placeholder="sem" title="Deixe vazio para não ter máximo" />
+        </label>
+        <input id="tn-descricao" maxlength="300" placeholder="Descrição / regras (opcional)" class="tn-descricao" />
+        <button type="submit" id="tn-enviar" class="destaque">➕ Criar torneio</button>
+        <button type="button" id="tn-cancelar" hidden>Cancelar edição</button>
       </form>
       <div class="torneios-corpo">
         <div id="torneios-lista" class="torneios-lista"></div>

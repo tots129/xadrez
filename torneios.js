@@ -190,7 +190,7 @@ export function iniciarTorneios({ io, salas, criarSala, apagarSala, avisar }) {
 
   r.get('/', async (req, res) => {
     res.json(await q(
-      `SELECT t.id, t.nome, t.minutos, t.incremento, t.maximo, t.estado, t.vencedor_nome, t.criado_em,
+      `SELECT t.id, t.nome, t.minutos, t.incremento, t.maximo, t.estado, t.vencedor_nome, t.criado_em, t.elo_min, t.elo_max,
               (SELECT count(*)::int FROM torneio_jogadores j WHERE j.torneio_id = t.id) AS inscritos,
               EXISTS (SELECT 1 FROM torneio_jogadores j WHERE j.torneio_id = t.id AND j.usuario_id = $1) AS inscrito
        FROM torneios t ORDER BY (t.estado = 'terminado'), t.criado_em DESC LIMIT 30`,
@@ -209,15 +209,47 @@ export function iniciarTorneios({ io, salas, criarSala, apagarSala, avisar }) {
     res.json({ ...t, jogadores, partidas, euId: req.usuario?.id || null, admin: !!req.usuario?.admin });
   });
 
+  // Lê e confere os campos do formulário de criar/editar
+  function lerCampos(body = {}) {
+    const nome = String(body.nome || '').trim().slice(0, 60) || 'Torneio';
+    const descricao = String(body.descricao || '').trim().slice(0, 300) || null;
+    const minutos = [1, 3, 5, 10, 15].includes(Number(body.minutos)) ? Number(body.minutos) : 5;
+    const incremento = [0, 2, 5, 10].includes(Number(body.incremento)) ? Number(body.incremento) : 0;
+    const maximo = [4, 8, 16, 32].includes(Number(body.maximo)) ? Number(body.maximo) : 8;
+    const elo = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.min(4000, Math.round(Number(v)))));
+    const eloMin = elo(body.eloMin);
+    const eloMax = elo(body.eloMax);
+    if (eloMin != null && eloMax != null && eloMin > eloMax) return { erro: 'O ELO mínimo não pode ser maior que o ELO máximo.' };
+    return { nome, descricao, minutos, incremento, maximo, eloMin, eloMax };
+  }
+
   r.post('/', soAdmin, async (req, res) => {
-    const nome = String(req.body?.nome || '').trim().slice(0, 60) || 'Torneio';
-    const minutos = [1, 3, 5, 10, 15].includes(Number(req.body?.minutos)) ? Number(req.body.minutos) : 5;
-    const incremento = [0, 2, 5, 10].includes(Number(req.body?.incremento)) ? Number(req.body.incremento) : 0;
-    const maximo = [4, 8, 16, 32].includes(Number(req.body?.maximo)) ? Number(req.body.maximo) : 8;
-    const [t] = await q('INSERT INTO torneios (nome, minutos, incremento, maximo) VALUES ($1, $2, $3, $4) RETURNING id', [nome, minutos, incremento, maximo]);
-    io.emit('torneio-novo', { nome });
+    const c = lerCampos(req.body);
+    if (c.erro) return res.status(400).json({ erro: c.erro });
+    const [t] = await q('INSERT INTO torneios (nome, descricao, minutos, incremento, maximo, elo_min, elo_max) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+      [c.nome, c.descricao, c.minutos, c.incremento, c.maximo, c.eloMin, c.eloMax]);
+    io.emit('torneio-novo', { nome: c.nome });
     avisarTodos(t.id);
-    res.json({ ok: true, id: t.id, texto: `Torneio "${nome}" criado! As inscrições estão abertas.` });
+    res.json({ ok: true, id: t.id, texto: `Torneio "${c.nome}" criado! As inscrições estão abertas.` });
+  });
+
+  // ✏️ Editar: nome e descrição a qualquer hora; relógio, vagas e requisitos só antes de começar
+  r.post('/:id/editar', soAdmin, async (req, res) => {
+    const id = Number(req.params.id) || 0;
+    const [t] = await q(`SELECT t.*, (SELECT count(*)::int FROM torneio_jogadores j WHERE j.torneio_id = t.id) AS inscritos FROM torneios t WHERE id = $1`, [id]);
+    if (!t) return res.status(404).json({ erro: 'Torneio não encontrado.' });
+    const c = lerCampos(req.body);
+    if (c.erro) return res.status(400).json({ erro: c.erro });
+    if (t.estado === 'inscricoes') {
+      if (c.maximo < t.inscritos) return res.status(400).json({ erro: `Já tem ${t.inscritos} inscritos: o máximo não pode ser menor que isso.` });
+      await q('UPDATE torneios SET nome = $2, descricao = $3, minutos = $4, incremento = $5, maximo = $6, elo_min = $7, elo_max = $8 WHERE id = $1',
+        [id, c.nome, c.descricao, c.minutos, c.incremento, c.maximo, c.eloMin, c.eloMax]);
+      avisarTodos(id);
+      return res.json({ ok: true, texto: 'Torneio atualizado! ✅' });
+    }
+    await q('UPDATE torneios SET nome = $2, descricao = $3 WHERE id = $1', [id, c.nome, c.descricao]);
+    avisarTodos(id);
+    res.json({ ok: true, texto: 'Nome e descrição atualizados. (Relógio, vagas e requisitos não mudam depois que o torneio começa.)' });
   });
 
   r.post('/:id/entrar', precisaLogin, async (req, res) => {
@@ -225,6 +257,9 @@ export function iniciarTorneios({ io, salas, criarSala, apagarSala, avisar }) {
     const [t] = await q(`SELECT t.*, (SELECT count(*)::int FROM torneio_jogadores j WHERE j.torneio_id = t.id) AS inscritos FROM torneios t WHERE id = $1`, [id]);
     if (!t || t.estado !== 'inscricoes') return res.status(400).json({ erro: 'As inscrições deste torneio estão fechadas.' });
     if (t.inscritos >= t.maximo) return res.status(400).json({ erro: 'O torneio está cheio.' });
+    const meuElo = Math.round(Number(req.usuario.elo) || 0);
+    if (t.elo_min != null && meuElo < t.elo_min) return res.status(400).json({ erro: `Este torneio é para quem tem ELO ${t.elo_min} ou mais. O seu é ${meuElo}.` });
+    if (t.elo_max != null && meuElo > t.elo_max) return res.status(400).json({ erro: `Este torneio é para quem tem ELO até ${t.elo_max}. O seu é ${meuElo}.` });
     await q('INSERT INTO torneio_jogadores (torneio_id, usuario_id, nome) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [id, req.usuario.id, req.usuario.nome]);
     avisarTodos(id);
     res.json({ ok: true, texto: `Você está inscrito em "${t.nome}"! Fique online quando o torneio começar.` });

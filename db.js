@@ -184,6 +184,10 @@ const ESQUEMA = [
     estado TEXT NOT NULL DEFAULT 'aguardando',
     UNIQUE (torneio_id, rodada, posicao)
   )`,
+  // Torneio editável: descrição e requisitos de ELO para se inscrever
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS descricao TEXT`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_min INT`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_max INT`,
   // Pódio de cada mês (temporada), guardado quando o mês acaba
   `CREATE TABLE IF NOT EXISTS temporada_premios (
     temporada TEXT NOT NULL,

@@ -3282,7 +3282,7 @@ async function carregarTorneios(abrirId) {
       const n = document.createElement('b');
       n.textContent = t.nome + (t.inscrito ? ' ✅' : '');
       const s = document.createElement('small');
-      s.textContent = `${EST[t.estado]} · ${t.inscritos}/${t.maximo} · ⏱ ${t.minutos}${t.incremento ? '+' + t.incremento : ''} min` + (t.vencedor_nome ? ` · 🏆 ${t.vencedor_nome}` : '');
+      s.textContent = `${EST[t.estado]} · ${t.inscritos}/${t.maximo} · ⏱ ${t.minutos}${t.incremento ? '+' + t.incremento : ''} min` + (textoRequisitos(t) ? ` · 📋 ${textoRequisitos(t)}` : '') + (t.vencedor_nome ? ` · 🏆 ${t.vencedor_nome}` : '');
       b.append(n, s);
       b.onclick = () => carregarTorneios(t.id);
       lista.appendChild(b);
@@ -3293,6 +3293,18 @@ async function carregarTorneios(abrirId) {
   } catch (err) {
     lista.textContent = err.message;
   }
+}
+
+// "ELO 300 a 900", "ELO 600 ou mais", "ELO até 300" (ou vazio = aberto a todos)
+function textoRequisitos(t) {
+  if (t.elo_min != null && t.elo_max != null) return `ELO ${t.elo_min} a ${t.elo_max}`;
+  if (t.elo_min != null) return `ELO ${t.elo_min} ou mais`;
+  if (t.elo_max != null) return `ELO até ${t.elo_max}`;
+  return '';
+}
+function eloServe(t) {
+  const elo = Math.round(Number(conta?.elo) || 0);
+  return (t.elo_min == null || elo >= t.elo_min) && (t.elo_max == null || elo <= t.elo_max);
 }
 
 async function mostrarTorneio(id) {
@@ -3308,6 +3320,19 @@ async function mostrarTorneio(id) {
   info.textContent = `Mata-mata · ⏱ ${t.minutos} min${t.incremento ? ` + ${t.incremento}s` : ''} · até ${t.maximo} jogadores · ` +
     'empate: quem jogou de pretas avança · quem não aparecer em 3 minutos perde por W.O.';
   el.append(h, info);
+  const req = textoRequisitos(t);
+  if (req) {
+    const p = document.createElement('p');
+    p.className = 'torneio-req';
+    p.textContent = `📋 Requisito: ${req}`;
+    el.appendChild(p);
+  }
+  if (t.descricao) {
+    const p = document.createElement('p');
+    p.className = 'torneio-desc';
+    p.textContent = t.descricao;
+    el.appendChild(p);
+  }
   // Pódio: 1º = vencedor da final, 2º = quem perdeu a final, 3º = vencedor da disputa de 3º lugar
   if (t.partidas.length) {
     const tot = Math.round(Math.log2(t.partidas.filter((p) => p.rodada === 1).length * 2));
@@ -3348,9 +3373,11 @@ async function mostrarTorneio(id) {
   if (t.estado === 'inscricoes') {
     if (!conta) acoes.appendChild(Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Entre na sua conta para se inscrever.' }));
     else if (inscrito) acoes.appendChild(botaoAdmin('Sair do torneio', acao('sair')));
+    else if (!eloServe(t)) acoes.appendChild(Object.assign(document.createElement('span'), { className: 'nota', textContent: `Seu ELO (${Math.round(conta.elo || 0)}) não está dentro do requisito deste torneio.` }));
     else if (t.jogadores.length < t.maximo) acoes.appendChild(botaoAdmin('✍️ Inscrever-me', acao('entrar'), 'destaque'));
     if (t.admin) acoes.appendChild(botaoAdmin('▶ Começar torneio', acao('comecar', `Começar "${t.nome}" com ${t.jogadores.length} jogadores? As inscrições fecham.`), 'destaque'));
   }
+  if (t.admin) acoes.appendChild(botaoAdmin('✏️ Editar', () => editarTorneio(t)));
   if (t.admin && t.estado !== 'terminado') acoes.appendChild(botaoAdmin('Cancelar torneio', acao('cancelar', `Cancelar "${t.nome}"? Isso apaga o torneio.`), 'perigo'));
   el.appendChild(acoes);
 
@@ -3426,14 +3453,51 @@ $('btn-torneios').onclick = () => {
   carregarTorneios(torneioAberto);
 };
 $('torneios-fechar').onclick = () => ($('torneios').hidden = true);
+// O mesmo formulário serve para criar e para ✏️ editar
+let torneioEditando = null;
+function limparFormTorneio() {
+  torneioEditando = null;
+  for (const id of ['tn-nome', 'tn-elo-min', 'tn-elo-max', 'tn-descricao']) $(id).value = '';
+  $('tn-relogio').value = '5+0';
+  $('tn-maximo').value = '8';
+  for (const id of ['tn-relogio', 'tn-maximo', 'tn-elo-min', 'tn-elo-max']) $(id).disabled = false;
+  $('tn-enviar').textContent = '➕ Criar torneio';
+  $('tn-cancelar').hidden = true;
+  $('torneio-criar').classList.remove('editando');
+}
+function editarTorneio(t) {
+  torneioEditando = t.id;
+  $('tn-nome').value = t.nome;
+  $('tn-descricao').value = t.descricao || '';
+  const relogio = `${t.minutos}+${t.incremento}`;
+  if (![...$('tn-relogio').options].some((o) => o.value === relogio)) $('tn-relogio').add(new Option(`${t.minutos} min + ${t.incremento}s`, relogio));
+  $('tn-relogio').value = relogio;
+  $('tn-maximo').value = String(t.maximo);
+  $('tn-elo-min').value = t.elo_min ?? '';
+  $('tn-elo-max').value = t.elo_max ?? '';
+  // Depois que começa, só dá para mudar nome e descrição
+  const travado = t.estado !== 'inscricoes';
+  for (const id of ['tn-relogio', 'tn-maximo', 'tn-elo-min', 'tn-elo-max']) $(id).disabled = travado;
+  $('tn-enviar').textContent = '💾 Salvar alterações';
+  $('tn-cancelar').hidden = false;
+  $('torneio-criar').classList.add('editando');
+  $('torneio-criar').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('tn-nome').focus();
+}
+$('tn-cancelar').onclick = limparFormTorneio;
 $('torneio-criar').onsubmit = async (e) => {
   e.preventDefault();
   const [minutos, incremento] = $('tn-relogio').value.split('+').map(Number);
+  const dados = {
+    nome: $('tn-nome').value.trim(), descricao: $('tn-descricao').value.trim(), minutos, incremento,
+    maximo: Number($('tn-maximo').value), eloMin: $('tn-elo-min').value, eloMax: $('tn-elo-max').value,
+  };
   try {
-    const r = await api('/torneios', { nome: $('tn-nome').value.trim(), minutos, incremento, maximo: Number($('tn-maximo').value) });
-    $('tn-nome').value = '';
+    const id = torneioEditando;
+    const r = await api(id ? `/torneios/${id}/editar` : '/torneios', dados);
+    limparFormTorneio();
     avisar(r.texto);
-    carregarTorneios(r.id);
+    carregarTorneios(id || r.id);
   } catch (err) {
     avisar(err.message);
   }

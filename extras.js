@@ -3,6 +3,7 @@ import express from 'express';
 import { q, bancoAtivo } from './db.js';
 import { lerCookie, usuarioDaSessao } from './contas.js';
 import { nomeDaAbertura } from './aberturas.js';
+import { minhasMissoes, resgatarMissao, avancarMissao, comprar, comprasDe, LOJA } from './missoes.js';
 
 export async function lerConfig(chave) {
   if (!bancoAtivo()) return null;
@@ -105,6 +106,52 @@ export function rotasExtras({ io }) {
       primeiroLance: Object.entries(primeiroLance).sort((a, b) => b[1] - a[1])[0]?.[0] || null,
       melhorHora,
     });
+  });
+
+  const precisaLogin = (req, res, next) => (req.usuario ? next() : res.status(401).json({ erro: 'Entre na sua conta primeiro.' }));
+
+  /* ---------- 🎯 Missões diárias e 🛍️ loja ---------- */
+  r.get('/missoes', quem, precisaLogin, async (req, res) => {
+    const [u] = await q('SELECT moedas FROM usuarios WHERE id = $1', [req.usuario.id]);
+    res.json({ missoes: await minhasMissoes(req.usuario.id), moedas: u.moedas });
+  });
+  r.post('/missoes/resgatar', quem, precisaLogin, async (req, res) => {
+    const r2 = await resgatarMissao(req.usuario.id, String(req.body?.codigo || ''));
+    res.status(r2.erro ? 400 : 200).json(r2);
+  });
+  // Terminou um treino de abertura (conta para a missão do dia)
+  r.post('/missoes/abertura', quem, precisaLogin, async (req, res) => {
+    await avancarMissao(req.usuario.id, 'abertura');
+    res.json({ ok: true });
+  });
+  r.get('/loja', quem, async (req, res) => {
+    const tenho = await comprasDe(req.usuario?.id);
+    const [u] = req.usuario ? await q('SELECT moedas FROM usuarios WHERE id = $1', [req.usuario.id]) : [null];
+    res.json({ moedas: u?.moedas ?? null, itens: Object.entries(LOJA).map(([id, it]) => ({ id, ...it, tenho: tenho.includes(id) })) });
+  });
+  r.post('/loja/comprar', quem, precisaLogin, async (req, res) => {
+    const r2 = await comprar(req.usuario.id, String(req.body?.item || ''));
+    res.status(r2.erro ? 400 : 200).json(r2);
+  });
+
+  /* ---------- ⚡ Puzzle Rush ---------- */
+  r.post('/rush', quem, precisaLogin, async (req, res) => {
+    const pontos = Math.max(0, Math.min(200, Math.floor(Number(req.body?.pontos) || 0)));
+    const [antes] = await q('SELECT pontos FROM rush_recordes WHERE usuario_id = $1', [req.usuario.id]);
+    if (!antes || pontos > antes.pontos) {
+      await q(`INSERT INTO rush_recordes (usuario_id, pontos) VALUES ($1, $2)
+               ON CONFLICT (usuario_id) DO UPDATE SET pontos = EXCLUDED.pontos, criado_em = now()`, [req.usuario.id, pontos]);
+    }
+    await avancarMissao(req.usuario.id, 'rush', pontos);
+    res.json({ recorde: Math.max(pontos, antes?.pontos || 0), novoRecorde: !antes || pontos > antes.pontos });
+  });
+  r.get('/rush/ranking', quem, async (req, res) => {
+    const top = await q(
+      `SELECT u.nome, u.avatar, r.pontos FROM rush_recordes r JOIN usuarios u ON u.id = r.usuario_id
+       WHERE NOT u.bloqueado ORDER BY r.pontos DESC, r.criado_em LIMIT 20`
+    );
+    const [meu] = req.usuario ? await q('SELECT pontos FROM rush_recordes WHERE usuario_id = $1', [req.usuario.id]) : [null];
+    res.json({ top, meu: meu?.pontos ?? null });
   });
 
   r.use((erro, req, res, next) => {

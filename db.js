@@ -192,6 +192,27 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT)`,
   // Ritmo de cada partida (minutos do relógio; 0 = sem relógio) para estatísticas e ELO por ritmo
   `ALTER TABLE partidas ADD COLUMN IF NOT EXISTS minutos REAL`,
+  // 🪙 Moedas, missões diárias, compras da loja e recordes do Puzzle Rush
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS moedas INT NOT NULL DEFAULT 0`,
+  `CREATE TABLE IF NOT EXISTS missoes (
+    usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    dia DATE NOT NULL,
+    codigo TEXT NOT NULL,
+    progresso INT NOT NULL DEFAULT 0,
+    resgatada BOOLEAN NOT NULL DEFAULT false,
+    PRIMARY KEY (usuario_id, dia, codigo)
+  )`,
+  `CREATE TABLE IF NOT EXISTS compras (
+    usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    item TEXT NOT NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (usuario_id, item)
+  )`,
+  `CREATE TABLE IF NOT EXISTS rush_recordes (
+    usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    pontos INT NOT NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   // Pódio de cada mês (temporada), guardado quando o mês acaba
   `CREATE TABLE IF NOT EXISTS temporada_premios (
     temporada TEXT NOT NULL,

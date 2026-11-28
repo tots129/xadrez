@@ -1,6 +1,7 @@
-import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1/+esm';
+﻿import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1/+esm';
 import { PROBLEMAS } from './problemas.js';
 import { AULAS } from './aulas.js';
+import { ABERTURAS } from './aberturas.js';
 
 /* ============================================================
    CONFIGURAÇÕES (mude aqui se quiser)
@@ -213,7 +214,24 @@ $('btn-som').onclick = () => {
 /* ============================================================
    TEMAS DO TABULEIRO
 ============================================================ */
+// Itens da 🛍️ loja: ficam com 🔒 (e não dá para escolher) até a conta comprar
+function atualizarTravasLoja() {
+  const tenho = new Set(conta?.compras || []);
+  for (const [sel, padrao, aplicar] of [['tema', 'madeira', aplicarTema], ['estilo-pecas', 'classico', aplicarEstiloPecas]]) {
+    for (const op of $(sel).querySelectorAll('option[data-loja]')) {
+      op.dataset.nome = op.dataset.nome || op.textContent;
+      const meu = tenho.has(op.dataset.loja);
+      op.disabled = !meu;
+      op.textContent = (meu ? '' : '🔒 ') + op.dataset.nome;
+    }
+    const atual = $(sel).selectedOptions[0];
+    if (atual?.disabled) aplicar(padrao);
+  }
+}
+
 function aplicarTema(tema) {
+  const op = [...$('tema').options].find((o) => o.value === tema);
+  if (!op || op.disabled) tema = 'madeira';
   document.body.dataset.tema = tema;
   $('tema').value = tema;
   guardar.salvar('xadrez-tema', tema);
@@ -224,7 +242,8 @@ $('tema').onchange = () => {
 };
 // Estilo das peças (fica guardado neste aparelho)
 function aplicarEstiloPecas(estilo) {
-  if (![...$('estilo-pecas').options].some((o) => o.value === estilo)) estilo = 'classico';
+  const op = [...$('estilo-pecas').options].find((o) => o.value === estilo);
+  if (!op || op.disabled) estilo = 'classico';
   document.body.dataset.pecas = estilo;
   $('estilo-pecas').value = estilo;
   guardar.salvar('xadrez-pecas', estilo);
@@ -325,7 +344,9 @@ function escolherModo(m) {
   $('opcoes-local').hidden = m !== 'local';
   $('opcoes-online').hidden = m !== 'online';
   $('opcoes-problema').hidden = m !== 'problema';
-  if (m === 'problema') atualizarProgressoProblemas();
+  $('opcoes-abertura').hidden = m !== 'abertura';
+  if (m === 'problema') { atualizarProgressoProblemas(); carregarRecordeRush(); }
+  if (m === 'abertura') prepararMenuAberturas();
 }
 document.querySelectorAll('[data-modo]').forEach((botao) => {
   botao.onclick = () => escolherModo(botao.dataset.modo);
@@ -487,6 +508,7 @@ $('btn-novo').onclick = () => {
   if (modo === 'bot') iniciarBot(fenInicial, fenInicial ? minhaCor : null);
   else if (modo === 'local') iniciarLocal(fenInicial);
   else if (modo === 'problema') iniciarProblema(problemaAtual);
+  else if (modo === 'abertura') iniciarAbertura();
 };
 $('btn-proximo').onclick = () => iniciarProblema((problemaAtual + 1) % PROBLEMAS.length);
 $('btn-girar').onclick = () => { if (!girando) girarAnimado(); };
@@ -539,6 +561,8 @@ $('btn-copiar').onclick = async () => {
 
 function voltarAoMenu() {
   fecharDialogo();
+  pararRush();
+  treino = null;
   assistindo = null;
   salaDeTorneio = null;
   if (socket) {
@@ -639,7 +663,8 @@ function iniciarBot(fen = null, corForcada = null) {
   if (jogo.turn() !== minhaCor) jogarBot();
 }
 
-function iniciarProblema(i) {
+function iniciarProblema(i, ehRush = false) {
+  if (!ehRush) pararRush();
   modo = 'problema';
   problemaAtual = i;
   problemaDoDia = false;
@@ -833,6 +858,7 @@ function nomeDoJogador(cor) {
     return (cor === minhaCor ? `${n} (você)` : n) + elo;
   }
   if (modo === 'problema') return cor === minhaCor ? eu : 'Defesa';
+  if (modo === 'abertura') return cor === minhaCor ? eu : '📖 Livro de aberturas';
   return nomeDaCor(cor);
 }
 
@@ -892,6 +918,13 @@ function atualizarBotoes() {
   const podeRevanche = online && salaAtual && !salaDeTorneio && terminou && nomesOnline.w && nomesOnline.b && jogo.history().length + (fimExtra ? 1 : 0) > 0;
   $('btn-revanche').hidden = !podeRevanche;
   $('btn-revanche').disabled = revancheEnviada;
+  if (modo === 'abertura') {
+    $('btn-desfazer').hidden = true;
+    $('btn-rever').hidden = true;
+    $('btn-novo').textContent = '↻ Recomeçar';
+  }
+  // Puzzle Rush: sem dica, sem tentar de novo, sem pular
+  if (rush) for (const id of ['btn-novo', 'btn-proximo', 'btn-dica', 'btn-rever']) $(id).hidden = true;
 }
 
 function atualizarJogadores() {
@@ -1194,6 +1227,7 @@ function executar(from, to, promotion) {
   somDoUltimoLance();
 
   if (modo === 'problema') return conferirProblema();
+  if (modo === 'abertura') return conferirAbertura();
 
   atualizarStatus();
   if (modo === 'bot' && !jogo.isGameOver()) jogarBot();
@@ -1201,7 +1235,7 @@ function executar(from, to, promotion) {
 }
 
 function desfazer() {
-  if (pensando || girando || modo === 'online' || modo === 'problema' || !ativo) return;
+  if (pensando || girando || modo === 'online' || modo === 'problema' || modo === 'abertura' || !ativo) return;
   if (jogo.history().length === 0) return;
   jogo.undo();
   if (modo === 'bot' && jogo.turn() !== minhaCor) jogo.undo();
@@ -1273,7 +1307,9 @@ function atualizarStatus() {
   else if (jogo.isThreefoldRepetition()) { texto = 'Empate por repetição de posição.'; fim = true; }
   else if (jogo.isInsufficientMaterial()) { texto = 'Empate por material insuficiente.'; fim = true; }
   else if (jogo.isDraw()) { texto = 'Empate.'; fim = true; }
-  else if (modo === 'problema') {
+  else if (modo === 'abertura' && treino) {
+    texto = minhaVez() ? `Sua vez! Qual é o próximo lance da ${treino.nome}? (${Math.ceil((treino.idx + 1) / 2)}º lance)` : '📖 O livro responde...';
+  } else if (modo === 'problema') {
     texto = `${nomeDaCor(minhaCor)} jogam e dão mate em ${lancesRestantes}.`;
   } else if (assistindo) {
     texto = `👁 Assistindo · vez de ${nomesOnline[jogo.turn()]?.nome || vez}` + (jogo.inCheck() ? ' · Xeque!' : '');
@@ -1286,7 +1322,7 @@ function atualizarStatus() {
   }
 
   // Fim de jogo pelo tabuleiro nos modos locais: para o relógio e comemora uma vez
-  if (fim && !fimExtra && ativo && modo !== 'online' && modo !== 'problema') {
+  if (fim && !fimExtra && ativo && modo !== 'online' && modo !== 'problema' && modo !== 'abertura') {
     ativo = false;
     pararRelogio();
     comemorar(jogo.isCheckmate() ? oposta(jogo.turn()) : null);
@@ -1321,7 +1357,8 @@ function mostrarDica() {
   setTimeout(async () => {
     const copia = new Chess(jogo.fen());
     let san;
-    if (modo === 'problema') san = copia.moves().find((m) => { copia.move(m); const ok = copia.isCheckmate() || (lancesRestantes > 1 && defesaPerde(copia, lancesRestantes - 1)); copia.undo(); return ok; });
+    if (modo === 'abertura') san = lanceEsperado();
+    else if (modo === 'problema') san = copia.moves().find((m) => { copia.move(m); const ok = copia.isCheckmate() || (lancesRestantes > 1 && defesaPerde(copia, lancesRestantes - 1)); copia.undo(); return ok; });
     else {
       const r = await perguntarStockfish(jogo.fen(), { skill: 20, depth: 12, tempo: 1500 });
       san = r ? r.lance : escolherJogadaDoBot(copia, 3);
@@ -1368,6 +1405,7 @@ function defesaPerde(g, n) {
 
 function conferirProblema() {
   const id = partidaId;
+  if (rush && jogo.isCheckmate()) return respostaRush(true);
   if (jogo.isCheckmate()) {
     ativo = false;
     resolvidos.add(problemaAtual);
@@ -1406,7 +1444,8 @@ function conferirProblema() {
     return;
   }
 
-  // Lance errado: volta
+  // Lance errado: volta (no Rush, perde uma vida e passa para o próximo)
+  if (rush) return respostaRush(false);
   pensando = true;
   SONS.erro();
   $('status').textContent = 'Não é esse lance. Tente de novo! ❌';
@@ -1914,6 +1953,11 @@ function conectar() {
     }
     const r = await perguntar(`🏟️ ${torneio}: sua partida contra ${oponente} está pronta! Você tem 3 minutos para entrar.`, 'Jogar agora', 'Depois');
     if (r) jogarPartidaTorneio(codigo);
+  });
+
+  socket.on('missao-completa', ({ nome, icone, moedas }) => {
+    SONS.vitoria();
+    mostrarToastMissao(`🎯 Missão completa: ${icone} ${nome}! Resgate ${moedas} 🪙 no botão 🎯`);
   });
 
   socket.on('aviso-geral', (aviso) => {
@@ -2652,9 +2696,11 @@ async function aplicarConta(usuario) {
   if (conta?.admin) atualizarBadgeAdmin();
   $('apelido').disabled = !!conta;
   $('apelido').parentElement.title = conta ? 'Seu nome é o da sua conta' : '';
-  if (!conta) return;
+  $('btn-missoes').hidden = !conta;
+  if (!conta) return atualizarTravasLoja();
   $('apelido').value = conta.nome;
   if (conta.tema) aplicarTema(conta.tema);
+  atualizarTravasLoja();
   // Junta os problemas resolvidos neste aparelho com os da conta
   const daConta = new Set(conta.problemas || []);
   const soAqui = [...resolvidos].filter((i) => !daConta.has(i));
@@ -3285,7 +3331,9 @@ async function mostrarAvatares() {
     try { listaAvatares = await api('/avatares'); } catch { return; }
   }
   el.innerHTML = '';
-  for (const a of listaAvatares) {
+  // Avatares especiais comprados na 🛍️ loja entram no fim da lista
+  const especiais = (conta?.compras || []).filter((i) => i.startsWith('avatar:')).map((i) => i.slice(7));
+  for (const a of [...listaAvatares, ...especiais]) {
     const b = document.createElement('button');
     b.className = 'avatar-op' + (conta?.avatar === a ? ' ativo' : '');
     b.textContent = a;
@@ -3644,6 +3692,340 @@ $('torneio-criar').onsubmit = async (e) => {
     avisar(err.message);
   }
 };
+
+/* ============================================================
+   🎯 MISSÕES DIÁRIAS E 🛍️ LOJA
+============================================================ */
+function mostrarMoedas(n) {
+  if (conta && n != null) conta.moedas = n;
+  $('moedas').textContent = `🪙 ${conta?.moedas ?? 0}`;
+}
+
+async function carregarMissoes() {
+  const lista = $('missoes-lista');
+  lista.textContent = 'Carregando...';
+  let m;
+  let loja;
+  try {
+    [m, loja] = await Promise.all([api('/missoes'), api('/loja')]);
+  } catch (err) {
+    lista.textContent = err.message;
+    return;
+  }
+  mostrarMoedas(m.moedas);
+  lista.innerHTML = '';
+  for (const x of m.missoes) {
+    const d = document.createElement('div');
+    d.className = 'missao' + (x.resgatada ? ' feita' : '');
+    const meio = document.createElement('div');
+    meio.className = 'meio';
+    const barra = document.createElement('div');
+    barra.className = 'barra';
+    barra.appendChild(Object.assign(document.createElement('span'), { style: `width:${(100 * x.progresso) / x.meta}%` }));
+    meio.append(
+      Object.assign(document.createElement('b'), { textContent: x.nome }),
+      barra,
+      Object.assign(document.createElement('small'), { className: 'nota', textContent: `${x.progresso}/${x.meta} · prêmio: ${x.moedas} 🪙` })
+    );
+    d.append(Object.assign(document.createElement('span'), { className: 'ic', textContent: x.icone }), meio);
+    if (x.resgatada) d.appendChild(Object.assign(document.createElement('span'), { textContent: '✅' }));
+    else if (x.progresso >= x.meta) {
+      d.appendChild(botaoAdmin(`Resgatar ${x.moedas} 🪙`, async () => {
+        try {
+          const r = await api('/missoes/resgatar', { codigo: x.codigo });
+          SONS.vitoria();
+          confete();
+          avisar(r.texto);
+          mostrarMoedas(r.moedas);
+        } catch (err) { avisar(err.message); }
+        carregarMissoes();
+      }, 'destaque'));
+    }
+    lista.appendChild(d);
+  }
+
+  const el = $('loja-lista');
+  el.innerHTML = '';
+  for (const it of loja.itens) {
+    const d = document.createElement('div');
+    d.className = 'loja-item';
+    d.append(
+      Object.assign(document.createElement('span'), { className: 'ic', textContent: it.icone }),
+      Object.assign(document.createElement('b'), { textContent: it.nome }),
+      Object.assign(document.createElement('small'), { textContent: it.tenho ? '✅ Você tem' : `${it.preco} 🪙` })
+    );
+    const usar = () => {
+      if (it.tipo === 'tema') { aplicarTema(it.valor); api('/preferencias', { tema: it.valor }).catch(() => {}); }
+      else if (it.tipo === 'pecas') aplicarEstiloPecas(it.valor);
+      else { $('missoes').hidden = true; abrirPerfil(); avisar('Escolha o avatar novo na lista do seu perfil. 🙂'); return; }
+      avisar(`${it.icone} ${it.nome} aplicado!`);
+    };
+    if (it.tenho) d.appendChild(botaoAdmin(it.tipo === 'avatar' ? 'Escolher no perfil' : 'Usar', usar));
+    else {
+      const b = botaoAdmin('Comprar', async () => {
+        try {
+          const r = await api('/loja/comprar', { item: it.id });
+          SONS.vitoria();
+          avisar(r.texto);
+          mostrarMoedas(r.moedas);
+          conta.compras = [...(conta.compras || []), it.id];
+          atualizarTravasLoja();
+          if (it.tipo !== 'avatar') usar();
+        } catch (err) { avisar(err.message); }
+        carregarMissoes();
+      }, 'destaque');
+      b.disabled = (conta?.moedas ?? 0) < it.preco;
+      d.appendChild(b);
+    }
+    el.appendChild(d);
+  }
+}
+$('btn-missoes').onclick = () => {
+  $('missoes').hidden = false;
+  carregarMissoes();
+};
+$('missoes-fechar').onclick = () => ($('missoes').hidden = true);
+
+function mostrarToastMissao(texto) {
+  const d = Object.assign(document.createElement('div'), { className: 'toast-missao', textContent: texto });
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 4500);
+}
+
+/* ============================================================
+   ⚡ PUZZLE RUSH (máximo de problemas em 3 minutos, 3 vidas)
+============================================================ */
+const RUSH_MS = 3 * 60_000;
+let rush = null; // { pontos, vidas, fim, ordem, i, timer }
+
+function iniciarRush() {
+  pararRush();
+  // Primeiro os mates em 1 (mais rápidos), depois os mais difíceis
+  const idx = (f) => PROBLEMAS.map((p, i) => [p, i]).filter(([p]) => f(p.n)).map(([, i]) => i);
+  const ordem = [...embaralhar(idx((n) => n === 1)), ...embaralhar(idx((n) => n > 1))];
+  rush = { pontos: 0, vidas: 3, fim: Date.now() + RUSH_MS, ordem, i: 0, timer: null };
+  rush.timer = setInterval(placarRush, 250);
+  SONS.inicio();
+  proximoRush();
+}
+
+function pararRush() {
+  if (rush) clearInterval(rush.timer);
+  rush = null;
+}
+
+function placarRush() {
+  if (!rush) return;
+  const resta = Math.max(0, rush.fim - Date.now());
+  if (resta <= 0 && ativo) return fimRush('⏱ Acabou o tempo!');
+  const s = Math.ceil(resta / 1000);
+  $('info').innerHTML = '';
+  $('info').appendChild(Object.assign(document.createElement('span'), {
+    className: 'rush-placar' + (s <= 20 ? ' acabando' : ''),
+    textContent: `⚡ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · ✅ ${rush.pontos} · ${'❤️'.repeat(rush.vidas)}${'🖤'.repeat(3 - rush.vidas)}`,
+  }));
+}
+
+function proximoRush() {
+  if (!rush) return;
+  if (rush.i >= rush.ordem.length) return fimRush('🏁 Você resolveu todos os problemas!');
+  iniciarProblema(rush.ordem[rush.i++], true);
+  placarRush();
+}
+
+// Chamado pelo conferirProblema: acertou (true) ou errou (false)
+function respostaRush(acertou) {
+  const id = partidaId;
+  pensando = true;
+  if (acertou) {
+    rush.pontos++;
+    SONS.captura();
+    vibrar(30);
+  } else {
+    rush.vidas--;
+    SONS.erro();
+    vibrar(200);
+    $('status').textContent = 'Errou! ❌';
+  }
+  placarRush();
+  setTimeout(() => {
+    if (id !== partidaId || !rush) return;
+    pensando = false;
+    if (rush.vidas <= 0) fimRush('💔 Acabaram as vidas!');
+    else proximoRush();
+  }, acertou ? 350 : 700);
+}
+
+async function fimRush(motivo) {
+  if (!rush) return;
+  const pontos = rush.pontos;
+  pararRush();
+  ativo = false;
+  pensando = false;
+  partidaId++;
+  $('status').textContent = `${motivo} Você fez ${pontos} ponto${pontos === 1 ? '' : 's'}.`;
+  $('status').className = 'fim';
+  atualizarBotoes();
+  let extra = '';
+  if (conta) {
+    try {
+      const r = await api('/rush', { pontos });
+      extra = r.novoRecorde && pontos > 0 ? ' 🎉 Novo recorde!' : ` Seu recorde: ${r.recorde}.`;
+      if (r.novoRecorde && pontos > 0) confete();
+    } catch { /* sem conta/servidor */ }
+  } else {
+    const melhor = Math.max(pontos, guardar.ler('xadrez-rush', 0));
+    guardar.salvar('xadrez-rush', melhor);
+    extra = ` Seu recorde neste aparelho: ${melhor}. (Entre na conta para aparecer no ranking.)`;
+  }
+  pontos > 0 ? SONS.vitoria() : SONS.derrota();
+  const deNovo = await perguntar(`⚡ Puzzle Rush: ${pontos} ponto${pontos === 1 ? '' : 's'}!${extra}`, 'Jogar de novo', 'Voltar');
+  if (deNovo) iniciarRush();
+  else voltarAoMenu();
+}
+
+async function carregarRecordeRush() {
+  try {
+    const r = await (await fetch('/api/rush/ranking', { credentials: 'same-origin' })).json();
+    const meu = conta ? r.meu : guardar.ler('xadrez-rush', 0);
+    $('rush-recorde').textContent = meu ? `Seu recorde: ${meu} pontos` : '';
+    return r;
+  } catch { return null; }
+}
+$('btn-rush').onclick = iniciarRush;
+$('btn-rush-ranking').onclick = async () => {
+  const r = await carregarRecordeRush();
+  const tb = $('rush-lista');
+  tb.innerHTML = '';
+  (r?.top || []).forEach((x, i) => {
+    const tr = document.createElement('tr');
+    const nomeTd = document.createElement('td');
+    nomeTd.append(x.avatar ? x.avatar + ' ' : '', linkPerfil(x.nome));
+    tr.append(Object.assign(document.createElement('td'), { textContent: ['🥇', '🥈', '🥉'][i] || i + 1 }), nomeTd,
+      Object.assign(document.createElement('td'), { textContent: x.pontos }));
+    tb.appendChild(tr);
+  });
+  if (!r?.top?.length) tb.innerHTML = '<tr><td colspan="3">Ninguém jogou ainda. Seja o primeiro! ⚡</td></tr>';
+  $('rush-meu').textContent = conta ? (r?.meu != null ? `Seu recorde: ${r.meu}` : 'Você ainda não jogou.') : 'Entre na sua conta para aparecer no ranking.';
+  $('rush-ranking').hidden = false;
+};
+$('rush-ranking-fechar').onclick = () => ($('rush-ranking').hidden = true);
+
+/* ============================================================
+   📖 TREINO DE ABERTURAS
+============================================================ */
+const LINHAS_TREINO = ABERTURAS.filter((a) => a.treino);
+let treino = null; // { nome, lista, idx, erros, cor, chave }
+const feitas = new Set(guardar.ler('xadrez-aberturas-feitas', []));
+
+function prepararMenuAberturas() {
+  const sel = $('abertura-linha');
+  if (!sel.options.length) {
+    LINHAS_TREINO.forEach((a, i) => sel.add(new Option(a.nome, String(i))));
+    sel.onchange = prepararMenuAberturas;
+    $('abertura-cor').onchange = prepararMenuAberturas;
+  }
+  const a = LINHAS_TREINO[Number(sel.value) || 0];
+  $('abertura-desc').textContent = `${a.desc || ''} (${Math.ceil(a.lances.split(' ').length / 2)} lances)`;
+  for (const op of sel.options) {
+    const x = LINHAS_TREINO[Number(op.value)];
+    const n = ['w', 'b'].filter((c) => feitas.has(`${x.nome}|${c}`)).length;
+    op.textContent = x.nome + (n === 2 ? ' ✅✅' : n === 1 ? ' ✅' : '');
+  }
+  $('abertura-progresso').textContent = `Você já completou ${feitas.size} de ${LINHAS_TREINO.length * 2} treinos (cada abertura de brancas e de pretas).`;
+}
+
+function iniciarAbertura() {
+  pararRush();
+  const a = LINHAS_TREINO[Number($('abertura-linha').value) || 0];
+  const cor = $('abertura-cor').value;
+  treino = { nome: a.nome, lista: a.lances.split(' '), idx: 0, erros: 0, cor };
+  modo = 'abertura';
+  fenInicial = null;
+  jogo = new Chess();
+  minhaCor = cor;
+  orientacao = cor;
+  ativo = true;
+  prepararTelaDeJogo();
+  relogio = { ligado: false, rodando: false };
+  $('info').textContent = `📖 ${a.nome} · você joga de ${cor === 'w' ? 'brancas' : 'pretas'}`;
+  SONS.inicio();
+  renderizar();
+  atualizarStatus();
+  if (cor === 'b') livroJoga();
+}
+
+function lanceEsperado() {
+  return treino && treino.idx < treino.lista.length ? treino.lista[treino.idx] : null;
+}
+
+// O "livro" (o site) joga o próximo lance do outro lado
+function livroJoga() {
+  const id = partidaId;
+  pensando = true;
+  atualizarStatus();
+  setTimeout(() => {
+    if (id !== partidaId || modo !== 'abertura') return;
+    const r = jogo.move(lanceEsperado());
+    treino.idx++;
+    ultima = { from: r.from, to: r.to };
+    pensando = false;
+    renderizar(animacoesDoLance(r.from, r.to));
+    somDoUltimoLance();
+    if (treino.idx >= treino.lista.length) concluirAbertura();
+    else atualizarStatus();
+  }, 550);
+}
+
+function conferirAbertura() {
+  const id = partidaId;
+  const feito = jogo.history().at(-1);
+  if (feito === lanceEsperado()) {
+    treino.idx++;
+    treino.erros = 0;
+    if (treino.idx >= treino.lista.length) return concluirAbertura();
+    return livroJoga();
+  }
+  // Lance errado: volta e deixa tentar de novo
+  pensando = true;
+  treino.erros++;
+  SONS.erro();
+  $('status').textContent = `Não é esse! Na ${treino.nome} o lance aqui é outro. ❌`;
+  $('status').className = '';
+  setTimeout(() => {
+    if (id !== partidaId) return;
+    jogo.undo();
+    ultima = null;
+    pensando = false;
+    if (treino.erros >= 2) {
+      const g = new Chess(jogo.fen());
+      const m = g.move(lanceEsperado());
+      dica = { from: m.from, to: m.to };
+      avisar(`💡 Dica: o lance certo é ${m.san}`);
+    }
+    renderizar();
+    atualizarStatus();
+  }, 800);
+}
+
+function concluirAbertura() {
+  ativo = false;
+  pensando = false;
+  const chave = `${treino.nome}|${treino.cor}`;
+  const primeira = !feitas.has(chave);
+  feitas.add(chave);
+  guardar.salvar('xadrez-aberturas-feitas', [...feitas]);
+  $('status').textContent = `✅ Você completou a ${treino.nome}!`;
+  $('status').className = 'fim';
+  SONS.vitoria();
+  confete();
+  if (conta) api('/missoes/abertura', {}).catch(() => {});
+  if (primeira) avisar('📖 Treino novo completado! Tente agora com a outra cor.');
+  atualizarBotoes();
+  atualizarHistorico();
+}
+
+$('btn-abertura').onclick = iniciarAbertura;
 
 /* ============================================================
    ✏️ EDITOR DE POSIÇÃO

@@ -33,6 +33,10 @@
             <option value="doce">Doce</option>
             <option value="gelo">Gelo</option>
             <option value="neon">Neon</option>
+            <option value="galaxia" data-loja="tema:galaxia">Galáxia</option>
+            <option value="lava" data-loja="tema:lava">Lava</option>
+            <option value="ouro" data-loja="tema:ouro">Ouro</option>
+            <option value="arcoiris" data-loja="tema:arcoiris">Arco-íris</option>
           </select>
         </label>
         <label class="tema-label">♟
@@ -43,8 +47,12 @@
             <option value="neon">Neon</option>
             <option value="contraste">Alto contraste</option>
             <option value="rubi">Rubi e safira</option>
+            <option value="cristal" data-loja="pecas:cristal">Cristal</option>
+            <option value="fogo" data-loja="pecas:fogo">Fogo e gelo</option>
+            <option value="fantasma" data-loja="pecas:fantasma">Fantasma</option>
           </select>
         </label>
+        <button id="btn-missoes" class="icone" title="Missões e loja" hidden>🎯</button>
         <button id="btn-instalar" class="icone" title="Instalar como app" hidden>📲</button>
         <button id="btn-som" class="icone" title="Desligar sons">🔊</button>
         <button id="btn-ranking" class="icone" title="Ranking">🏆</button>
@@ -92,6 +100,11 @@
           <span class="ico">🧩</span>
           <strong>Problemas</strong>
           <small>Ache o xeque-mate</small>
+        </button>
+        <button class="modo" data-modo="abertura">
+          <span class="ico">📖</span>
+          <strong>Aberturas</strong>
+          <small>Treine as famosas</small>
         </button>
         <button class="modo" id="btn-editor">
           <span class="ico">✏️</span>
@@ -185,6 +198,35 @@
           <button id="btn-iniciar-problema" class="destaque">Próximo não resolvido</button>
         </div>
         <div id="grade-problemas" class="grade-problemas"></div>
+        <div class="rush-caixa">
+          <div>
+            <b>⚡ Puzzle Rush</b>
+            <small class="nota">Resolva o máximo de problemas em 3 minutos. Errou 3, acabou!</small>
+            <small id="rush-recorde" class="nota"></small>
+          </div>
+          <div class="linha">
+            <button id="btn-rush" class="destaque">⚡ Começar</button>
+            <button id="btn-rush-ranking">🏆 Recordes</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="opcoes-abertura" class="opcoes coluna" hidden>
+        <small class="nota">O site joga os lances do outro lado; você repete os lances certos da abertura. Errou? Tente de novo. Errando 2 vezes, aparece uma dica.</small>
+        <div class="linha centro">
+          <label>Abertura
+            <select id="abertura-linha"></select>
+          </label>
+          <label>Você joga de
+            <select id="abertura-cor">
+              <option value="w">Brancas</option>
+              <option value="b">Pretas</option>
+            </select>
+          </label>
+          <button id="btn-abertura" class="destaque">📖 Treinar</button>
+        </div>
+        <p id="abertura-desc" class="nota"></p>
+        <small id="abertura-progresso" class="nota"></small>
       </div>
     </section>
 
@@ -580,6 +622,35 @@
         <button type="button" class="aba-admin" data-aba="ips">🚫 IPs</button>
       </div>
       <div id="admin-conteudo" class="admin-conteudo"></div>
+    </div>
+  </div>
+
+  <!-- 🎯 Missões diárias e 🛍️ loja -->
+  <div id="missoes" class="overlay" hidden>
+    <div class="caixa missoes-caixa">
+      <div class="admin-topo">
+        <p>🎯 Missões do dia</p>
+        <span id="moedas" class="moedas">🪙 0</span>
+        <button id="missoes-fechar" class="destaque">Fechar</button>
+      </div>
+      <small class="nota">Todo dia (à meia-noite de Brasília) aparecem 3 missões novas. Complete e resgate as moedas!</small>
+      <div id="missoes-lista" class="missoes-lista"></div>
+      <h3>🛍️ Loja</h3>
+      <small class="nota">Compre tabuleiros, peças e avatares especiais. Depois de comprar, escolha no 🎨 / ♟ lá em cima (ou no seu perfil, para avatares).</small>
+      <div id="loja-lista" class="loja-lista"></div>
+    </div>
+  </div>
+
+  <!-- ⚡ Recordes do Puzzle Rush -->
+  <div id="rush-ranking" class="overlay" hidden>
+    <div class="caixa ranking-caixa">
+      <p>⚡ Recordes do Puzzle Rush</p>
+      <table>
+        <thead><tr><th></th><th>Jogador</th><th>Pontos</th></tr></thead>
+        <tbody id="rush-lista"></tbody>
+      </table>
+      <small id="rush-meu" class="nota"></small>
+      <div class="dialogo-botoes"><button id="rush-ranking-fechar">Fechar</button></div>
     </div>
   </div>
 

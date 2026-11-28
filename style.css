@@ -760,3 +760,46 @@ button.perigo:hover { background: #7a3030; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   font-size: 15px;
 }
+
+/* ---------- 🎯 Missões e 🛍️ loja ---------- */
+.missoes-caixa { width: min(96vw, 560px); text-align: left; }
+.moedas { font-weight: 800; color: #ffd76a; margin-left: auto; margin-right: 10px; }
+.missoes-lista { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.missao { display: flex; align-items: center; gap: 10px; background: var(--card2); border-radius: 10px; padding: 8px 10px; }
+.missao .ic { font-size: 24px; }
+.missao .meio { flex: 1; min-width: 0; }
+.missao .barra { height: 8px; border-radius: 4px; background: #444; overflow: hidden; margin-top: 4px; }
+.missao .barra > span { display: block; height: 100%; background: linear-gradient(90deg, #5fb35a, #9be59a); }
+.missao.feita { opacity: 0.6; }
+.loja-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.loja-item { background: var(--card2); border-radius: 10px; padding: 10px; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.loja-item .ic { font-size: 30px; }
+.loja-item small { color: var(--suave); }
+.loja-item button { width: 100%; }
+.toast-missao { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 60; background: #2d3149; border: 2px solid #ffd76a;
+  border-radius: 14px; padding: 10px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font-weight: 700; animation: surgir .4s ease; }
+
+/* ---------- ⚡ Puzzle Rush ---------- */
+.rush-caixa { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; text-align: left;
+  margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: linear-gradient(90deg, #3a2a10, #2a2440); border: 1px solid #d4a93a; }
+.rush-caixa > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.rush-placar { font-size: 18px; font-weight: 800; letter-spacing: .5px; }
+.rush-placar.acabando { color: #ff6b6b; }
+
+/* ---------- Tabuleiros e peças da loja ---------- */
+body[data-tema='galaxia'] { --clara: #4a4f99; --escura: #1d1f4d; --moldura: #0b0c22; }
+body[data-tema='galaxia'] .casa.escura { background-image: radial-gradient(1px 1px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 60%, #cfe3ff, transparent), radial-gradient(1.5px 1.5px at 45% 80%, #fff, transparent); }
+body[data-tema='lava'] { --clara: #ffcf8a; --escura: #c0392b; --moldura: #3a0d06; }
+body[data-tema='lava'] #tabuleiro, body[data-tema='lava'] .tabuleiro-mini { box-shadow: 0 0 22px rgba(255, 90, 20, 0.55); }
+body[data-tema='ouro'] { --clara: #fff3c4; --escura: #c9a227; --moldura: #6b5208; }
+body[data-tema='ouro'] .casa.escura { background-image: linear-gradient(135deg, rgba(255,255,255,.25), transparent 50%); }
+body[data-tema='arcoiris'] { --clara: rgba(255, 255, 255, 0.78); --escura: rgba(255, 255, 255, 0.12); --moldura: #2a2440; }
+body[data-tema='arcoiris'] #tabuleiro, body[data-tema='arcoiris'] .tabuleiro-mini { background: linear-gradient(135deg, #ff4d4d, #ffa64d, #ffe14d, #5fd35f, #4da6ff, #9b5cff); }
+body[data-pecas='cristal'] .branca { --p-fill: rgba(215, 245, 255, 0.75); --p-borda: #5bbde6; --p-det: #2a7fa8; }
+body[data-pecas='cristal'] .preta  { --p-fill: rgba(150, 110, 230, 0.7); --p-borda: #3e2378; --p-det: #e9dcff; }
+body[data-pecas='fogo'] .branca { --p-fill: #c9f1ff; --p-borda: #1f6fae; --p-det: #1f6fae; }
+body[data-pecas='fogo'] .preta  { --p-fill: #ff7a1a; --p-borda: #7a1800; --p-det: #fff1c2; }
+body[data-pecas='fogo'] .peca.preta { filter: drop-shadow(0 0 5px rgba(255, 110, 20, 0.9)); }
+body[data-pecas='fogo'] .peca.branca { filter: drop-shadow(0 0 5px rgba(120, 210, 255, 0.9)); }
+body[data-pecas='fantasma'] .branca { --p-fill: rgba(255, 255, 255, 0.55); --p-borda: rgba(30, 30, 40, 0.7); --p-det: rgba(30, 30, 40, 0.7); }
+body[data-pecas='fantasma'] .preta  { --p-fill: rgba(40, 40, 60, 0.5); --p-borda: rgba(0, 0, 0, 0.75); --p-det: rgba(255, 255, 255, 0.8); }

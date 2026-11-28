@@ -1,9 +1,10 @@
-// Contas de usuário: cadastro, login, progresso, amigos e ranking.
+﻿// Contas de usuário: cadastro, login, progresso, amigos e ranking.
 import crypto from 'crypto';
 import express from 'express';
 import { q, bancoAtivo } from './db.js';
 import { filtrarTexto } from './filtro.js';
 import { emailAtivo, enviarEmail, modeloEmail } from './email.js';
+import { avancarMissao, comprasDe, LOJA, definirAvisoDeMissao } from './missoes.js';
 
 /* ---------- Moderação: quem está proibido de falar e IPs banidos (guardados também na memória) ---------- */
 export const silenciados = new Set(); // ids de contas proibidas de usar o chat
@@ -145,11 +146,11 @@ async function perfil(id) {
   const [u] = await q(
     `SELECT id, nome, email, avatar, round(elo)::int AS elo, vitorias, derrotas, empates,
             bot_vitorias, bot_derrotas, bot_empates, problemas, tema,
-            to_char(problema_dia_data, 'YYYY-MM-DD') AS problema_dia_data, problema_dia_seq, email_confirmado, chat_bloqueado
+            to_char(problema_dia_data, 'YYYY-MM-DD') AS problema_dia_data, problema_dia_seq, email_confirmado, chat_bloqueado, moedas
      FROM usuarios WHERE id = $1`,
     [id]
   );
-  return u ? { ...u, admin: ehAdmin(u.email) } : null;
+  return u ? { ...u, admin: ehAdmin(u.email), compras: await comprasDe(u.id) } : null;
 }
 
 /* ---------- Conquistas ---------- */
@@ -268,6 +269,8 @@ export async function registrarPartida({ branco, preto, vencedor, motivo, lances
   // Conquistas
   for (const [id, u, elo, ganhou] of [[branco.usuarioId, ub, nb, placarB === 1], [preto.usuarioId, up, np, placarB === 0]]) {
     if (!u) continue;
+    await avancarMissao(id, 'jogar_online');
+    if (ganhou) await avancarMissao(id, 'vencer_online');
     if (u.vitorias + u.derrotas + u.empates >= 100) await darConquista(id, 'partidas_100');
     if (elo >= 600) await darConquista(id, 'liga_ouro');
     if (elo >= 1500) await darConquista(id, 'liga_diamante');
@@ -307,6 +310,7 @@ export async function saoAmigos(a, b) {
 // painel() -> números e salas ao vivo; desconectar(id) -> derruba as conexões de um usuário
 export function rotasDeContas({ presenca, avisar, painel, desconectar, desconectarIp }) {
   avisarUsuario = avisar;
+  definirAvisoDeMissao(avisar);
   const r = express.Router();
   r.use(express.json({ limit: '20kb' }));
 
@@ -515,6 +519,7 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
       if (nivel >= 5) await darConquista(req.usuario.id, 'bot_5');
       if (nivel >= 8) await darConquista(req.usuario.id, 'bot_8');
       if (nivel >= 10) await darConquista(req.usuario.id, 'bot_10');
+      if (nivel >= 3) await avancarMissao(req.usuario.id, 'vencer_bot');
     }
     res.json({ usuario: await perfil(req.usuario.id) });
   });
@@ -530,6 +535,7 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
     );
     if (r2?.n >= 10) await darConquista(req.usuario.id, 'problemas_10');
     if (r2?.n >= 30) await darConquista(req.usuario.id, 'problemas_30');
+    await avancarMissao(req.usuario.id, 'problemas', Math.min(validos.length, 3));
     res.json({ usuario: await perfil(req.usuario.id) });
   });
 
@@ -545,6 +551,7 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
       [req.usuario.id, hoje]
     );
     if (u?.problema_dia_seq >= 7) await darConquista(req.usuario.id, 'problema_dia_7');
+    await avancarMissao(req.usuario.id, 'problema_dia');
     res.json({ usuario: await perfil(req.usuario.id) });
   });
 
@@ -609,7 +616,9 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
 
   r.post('/avatar', precisaLogin, async (req, res) => {
     const avatar = String(req.body?.avatar || '');
-    if (!AVATARES.includes(avatar)) return res.status(400).json({ erro: 'Avatar inválido.' });
+    // Avatar da lista grátis, ou um avatar especial comprado na loja
+    const comprado = LOJA['avatar:' + avatar] && (await comprasDe(req.usuario.id)).includes('avatar:' + avatar);
+    if (!AVATARES.includes(avatar) && !comprado) return res.status(400).json({ erro: 'Avatar inválido.' });
     await q('UPDATE usuarios SET avatar = $2 WHERE id = $1', [req.usuario.id, avatar]);
     res.json({ usuario: await perfil(req.usuario.id) });
   });

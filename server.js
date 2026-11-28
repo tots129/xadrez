@@ -11,6 +11,7 @@ import {
 } from './contas.js';
 import { iniciarTorneios } from './torneios.js';
 import { filtrarTexto } from './filtro.js';
+import { rotasExtras } from './extras.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -32,7 +33,7 @@ app.use((req, res, next) => {
 const ESPERA_RECONEXAO_MS = 60_000;
 
 // Só estes arquivos ficam públicos (o server.js, db.js e contas.js, por exemplo, não).
-const ARQUIVOS_PUBLICOS = ['index.html', 'style.css', 'app.js', 'problemas.js', 'aulas.js',
+const ARQUIVOS_PUBLICOS = ['index.html', 'style.css', 'app.js', 'problemas.js', 'aulas.js', 'aberturas.js',
   'manifest.json', 'sw.js', 'icone-192.png', 'icone-512.png', 'icone-mascara-512.png'];
 
 /* ============================================================
@@ -100,6 +101,7 @@ app.get('/api/ao-vivo', (req, res) => {
 let torneios = null;
 app.use('/api/torneios', (req, res, next) => (torneios ? torneios.rotas(req, res, next) : res.status(503).json({ erro: 'Iniciando...' })));
 
+app.use('/api', rotasExtras({ io }));
 app.use('/api', rotasDeContas({ presenca, avisar, painel, desconectar, desconectarIp }));
 app.get('/:arquivo', (req, res, next) => {
   if (ARQUIVOS_PUBLICOS.includes(req.params.arquivo)) {

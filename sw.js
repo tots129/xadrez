@@ -1,8 +1,8 @@
 // Service worker: deixa o site instalável como app e funcionando sem internet
 // (contra o bot, local, problemas e aulas). Sempre tenta a versão nova primeiro;
 // só usa a cópia guardada quando está sem internet.
-const CACHE = 'xadrez-v1';
-const ARQUIVOS = ['/', '/style.css', '/app.js', '/problemas.js', '/aulas.js', '/manifest.json', '/icone-192.png', '/icone-512.png',
+const CACHE = 'xadrez-v2';
+const ARQUIVOS = ['/', '/style.css', '/app.js', '/problemas.js', '/aulas.js', '/aberturas.js', '/manifest.json', '/icone-192.png', '/icone-512.png',
   'https://cdn.jsdelivr.net/npm/chess.js@1/+esm'];
 
 self.addEventListener('install', (e) => {

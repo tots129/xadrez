@@ -188,6 +188,10 @@ const ESQUEMA = [
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS descricao TEXT`,
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_min INT`,
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_max INT`,
+  // Configurações gerais do site (ex.: o aviso que aparece para todos)
+  `CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT)`,
+  // Ritmo de cada partida (minutos do relógio; 0 = sem relógio) para estatísticas e ELO por ritmo
+  `ALTER TABLE partidas ADD COLUMN IF NOT EXISTS minutos REAL`,
   // Pódio de cada mês (temporada), guardado quando o mês acaba
   `CREATE TABLE IF NOT EXISTS temporada_premios (
     temporada TEXT NOT NULL,

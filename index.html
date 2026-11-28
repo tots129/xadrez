@@ -27,6 +27,22 @@
             <option value="cinza">Cinza</option>
             <option value="roxo">Roxo</option>
             <option value="escuro">Escuro</option>
+            <option value="marmore">Mármore</option>
+            <option value="oceano">Oceano</option>
+            <option value="floresta">Floresta</option>
+            <option value="doce">Doce</option>
+            <option value="gelo">Gelo</option>
+            <option value="neon">Neon</option>
+          </select>
+        </label>
+        <label class="tema-label">♟
+          <select id="estilo-pecas" aria-label="Estilo das peças">
+            <option value="classico">Clássicas</option>
+            <option value="dourado">Ouro e prata</option>
+            <option value="madeira">Madeira</option>
+            <option value="neon">Neon</option>
+            <option value="contraste">Alto contraste</option>
+            <option value="rubi">Rubi e safira</option>
           </select>
         </label>
         <button id="btn-instalar" class="icone" title="Instalar como app" hidden>📲</button>
@@ -39,6 +55,12 @@
         <button id="btn-admin" class="conta-btn" hidden>🛠️ Admin</button>
       </div>
     </header>
+
+    <!-- 📢 Aviso do administrador para todos -->
+    <div id="aviso-geral" class="aviso-geral" hidden>
+      <span>📢</span><span id="aviso-texto"></span>
+      <button id="aviso-fechar" class="icone" title="Fechar aviso">✕</button>
+    </div>
 
     <!-- MENU -->
     <section id="menu" class="painel">
@@ -70,6 +92,11 @@
           <span class="ico">🧩</span>
           <strong>Problemas</strong>
           <small>Ache o xeque-mate</small>
+        </button>
+        <button class="modo" id="btn-editor">
+          <span class="ico">✏️</span>
+          <strong>Editor</strong>
+          <small>Monte qualquer posição</small>
         </button>
       </div>
 
@@ -456,6 +483,8 @@
       <div id="pp-acoes" class="linha" style="margin-top:10px"></div>
       <h3>📈 ELO ao longo do tempo</h3>
       <svg id="pp-grafico" class="grafico-elo" viewBox="0 0 400 120" preserveAspectRatio="none"></svg>
+      <h3>📊 Estatísticas</h3>
+      <div id="pp-estatisticas" class="estatisticas">Carregando...</div>
       <h3>🏅 Conquistas <small id="pp-conq-n" class="nota"></small></h3>
       <div id="pp-conquistas" class="conquistas"></div>
       <h3>📜 Últimas partidas</h3>
@@ -551,6 +580,42 @@
         <button type="button" class="aba-admin" data-aba="ips">🚫 IPs</button>
       </div>
       <div id="admin-conteudo" class="admin-conteudo"></div>
+    </div>
+  </div>
+
+  <!-- ✏️ Editor de posição -->
+  <div id="editor" class="overlay" hidden>
+    <div class="caixa editor-caixa">
+      <div class="admin-topo">
+        <p>✏️ Editor de posição</p>
+        <button id="ed-fechar" class="destaque">Fechar</button>
+      </div>
+      <small class="nota">Escolha uma peça embaixo e clique nas casas para colocar. Clique de novo na mesma peça para tirar. Com 🧽 você apaga casas.</small>
+      <div id="ed-paleta-pretas" class="ed-paleta"></div>
+      <div id="ed-tabuleiro" class="tabuleiro-mini ed-tabuleiro"></div>
+      <div id="ed-paleta-brancas" class="ed-paleta"></div>
+      <div class="linha centro ed-opcoes">
+        <label>Quem joga
+          <select id="ed-vez">
+            <option value="w">Brancas</option>
+            <option value="b">Pretas</option>
+          </select>
+        </label>
+        <button id="ed-inicial">♟ Posição inicial</button>
+        <button id="ed-limpar">🗑 Limpar</button>
+        <button id="ed-virar">⇅ Virar</button>
+      </div>
+      <div class="linha centro">
+        <input id="ed-fen" class="ed-fen" spellcheck="false" autocomplete="off" aria-label="FEN da posição" />
+        <button id="ed-copiar" title="Copiar FEN">📋</button>
+      </div>
+      <p id="ed-erro" class="erro" hidden></p>
+      <p id="ed-melhor" class="nota" hidden></p>
+      <div class="linha centro">
+        <button id="ed-bot" class="destaque">🤖 Jogar contra o bot</button>
+        <button id="ed-local">👥 Jogar a dois</button>
+        <button id="ed-analisar">🔬 Melhor lance</button>
+      </div>
     </div>
   </div>
 

@@ -231,9 +231,9 @@ export async function registrarPartida({ branco, preto, vencedor, motivo, lances
   if (!bancoAtivo()) return null;
   if (!branco.usuarioId && !preto.usuarioId) return null; // dois convidados: nada a guardar
   const [partida] = await q(
-    `INSERT INTO partidas (branco, preto, branco_nome, preto_nome, vencedor, motivo, lances, historico)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [branco.usuarioId || null, preto.usuarioId || null, branco.nome, preto.nome, vencedor, motivo, lances, historico.join(' ')]
+    `INSERT INTO partidas (branco, preto, branco_nome, preto_nome, vencedor, motivo, lances, historico, minutos)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [branco.usuarioId || null, preto.usuarioId || null, branco.nome, preto.nome, vencedor, motivo, lances, historico.join(' '), Number(minutos) || 0]
   );
 
   // Pontos só contam entre duas contas diferentes e com pelo menos 2 lances de cada lado

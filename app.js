@@ -68,7 +68,7 @@ function svgPeca(tipo) {
 /* ============================================================
    ESTADO
 ============================================================ */
-const INICIAL = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+const INICIAL_PADRAO = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const PONTOS = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const COLUNAS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const NOMES_NIVEL = { 1: 'nível 1', 2: 'nível 2', 3: 'nível 3', 4: 'nível 4', 5: 'nível 5', 6: 'nível 6', 7: 'nível 7', 8: 'nível 8', 9: 'nível 9', 10: 'nível 10' };
@@ -165,6 +165,11 @@ const SONS = {
   xeque: () => { bip(880, 0.12, 'sine', 0.2); bip(660, 0.15, 'sine', 0.18, 0.1); },
   inicio: () => { bip(523, 0.1, 'sine', 0.15); bip(784, 0.15, 'sine', 0.15, 0.1); },
   vitoria: () => [523, 659, 784, 1047].forEach((f, i) => bip(f, 0.25, 'triangle', 0.2, i * 0.12)),
+  // Xeque-mate: fanfarra mais longa, com acorde final
+  mate: () => {
+    [392, 523, 659, 784, 1047].forEach((f, i) => bip(f, 0.22, 'triangle', 0.2, i * 0.1));
+    [523, 659, 784, 1047].forEach((f) => bip(f, 0.9, 'sine', 0.12, 0.55));
+  },
   derrota: () => [392, 330, 262].forEach((f, i) => bip(f, 0.3, 'sine', 0.18, i * 0.18)),
   empate: () => { bip(440, 0.2, 'sine', 0.15); bip(440, 0.2, 'sine', 0.15, 0.25); },
   erro: () => bip(150, 0.2, 'sawtooth', 0.08),
@@ -217,6 +222,33 @@ $('tema').onchange = () => {
   aplicarTema($('tema').value);
   if (conta) api('/preferencias', { tema: $('tema').value }).catch(() => {});
 };
+// Estilo das peças (fica guardado neste aparelho)
+function aplicarEstiloPecas(estilo) {
+  if (![...$('estilo-pecas').options].some((o) => o.value === estilo)) estilo = 'classico';
+  document.body.dataset.pecas = estilo;
+  $('estilo-pecas').value = estilo;
+  guardar.salvar('xadrez-pecas', estilo);
+}
+$('estilo-pecas').onchange = () => aplicarEstiloPecas($('estilo-pecas').value);
+aplicarEstiloPecas(guardar.ler('xadrez-pecas', 'classico'));
+
+/* ============================================================
+   📢 AVISO DO ADMINISTRADOR PARA TODOS
+============================================================ */
+function mostrarAvisoGeral(aviso) {
+  const fechado = guardar.ler('xadrez-aviso-fechado', 0);
+  const visivel = !!aviso?.texto && aviso.id !== fechado;
+  $('aviso-geral').hidden = !visivel;
+  if (visivel) {
+    $('aviso-texto').textContent = aviso.texto;
+    $('aviso-geral').dataset.id = aviso.id;
+  }
+}
+$('aviso-fechar').onclick = () => {
+  guardar.salvar('xadrez-aviso-fechado', Number($('aviso-geral').dataset.id) || 0);
+  $('aviso-geral').hidden = true;
+};
+fetch('/api/aviso').then((r) => r.json()).then(mostrarAvisoGeral).catch(() => {});
 
 /* ============================================================
    CONFETE
@@ -299,8 +331,8 @@ document.querySelectorAll('[data-modo]').forEach((botao) => {
   botao.onclick = () => escolherModo(botao.dataset.modo);
 });
 
-$('btn-iniciar-bot').onclick = iniciarBot;
-$('btn-iniciar-local').onclick = iniciarLocal;
+$('btn-iniciar-bot').onclick = () => iniciarBot();
+$('btn-iniciar-local').onclick = () => iniciarLocal();
 $('btn-iniciar-problema').onclick = () => {
   const filtro = Number($('filtro-problemas').value);
   const ok = (p, i) => !resolvidos.has(i) && (!filtro || p.n === filtro);
@@ -451,8 +483,9 @@ $('btn-entrar').onclick = () => {
 $('codigo').onkeydown = (e) => { if (e.key === 'Enter') $('btn-entrar').click(); };
 
 $('btn-novo').onclick = () => {
-  if (modo === 'bot') iniciarBot();
-  else if (modo === 'local') iniciarLocal();
+  // Partida do editor recomeça da mesma posição (e com a mesma cor)
+  if (modo === 'bot') iniciarBot(fenInicial, fenInicial ? minhaCor : null);
+  else if (modo === 'local') iniciarLocal(fenInicial);
   else if (modo === 'problema') iniciarProblema(problemaAtual);
 };
 $('btn-proximo').onclick = () => iniciarProblema((problemaAtual + 1) % PROBLEMAS.length);
@@ -563,9 +596,13 @@ function iniciarRelogio(valor) {
 /* ============================================================
    INICIAR PARTIDAS
 ============================================================ */
-function iniciarLocal() {
+// Posição de onde a partida começou (null = posição normal). Vem do ✏️ Editor.
+let fenInicial = null;
+
+function iniciarLocal(fen = null) {
   modo = 'local';
-  jogo = new Chess();
+  fenInicial = typeof fen === 'string' ? fen : null;
+  jogo = fenInicial ? new Chess(fenInicial) : new Chess();
   orientacao = 'w';
   ativo = true;
   prepararTelaDeJogo();
@@ -583,13 +620,14 @@ function nivelPeloElo() {
   return Math.max(2, Math.min(10, 2 + Math.floor((elo - 100) / 200)));
 }
 
-function iniciarBot() {
+function iniciarBot(fen = null, corForcada = null) {
   modo = 'bot';
-  minhaCor = $('cor-bot').value === 'aleatorio' ? (Math.random() < 0.5 ? 'w' : 'b') : $('cor-bot').value;
+  fenInicial = typeof fen === 'string' ? fen : null;
+  minhaCor = corForcada || ($('cor-bot').value === 'aleatorio' ? (Math.random() < 0.5 ? 'w' : 'b') : $('cor-bot').value);
   const peloElo = $('nivel-bot').value === 'elo';
   nivel = peloElo ? nivelPeloElo() : Number($('nivel-bot').value);
   orientacao = minhaCor;
-  jogo = new Chess();
+  jogo = fenInicial ? new Chess(fenInicial) : new Chess();
   ativo = true;
   prepararTelaDeJogo();
   iniciarRelogio($('relogio-bot').value);
@@ -798,14 +836,22 @@ function nomeDoJogador(cor) {
   return nomeDaCor(cor);
 }
 
-function analisarMaterial() {
+function contarPecas(g) {
   const cont = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
-  for (const linha of jogo.board()) {
+  for (const linha of g.board()) {
     for (const c of linha) if (c && c.type !== 'k') cont[c.color][c.type]++;
   }
+  return cont;
+}
+
+function analisarMaterial() {
+  const cont = contarPecas(jogo);
+  // Partida do editor: o "conjunto inicial" é o que havia na posição montada
+  const inicio = fenInicial && (modo === 'bot' || modo === 'local') ? contarPecas(new Chess(fenInicial)) : null;
   const res = {};
   for (const cor of ['w', 'b']) {
     const c = cont[cor];
+    const INICIAL = inicio ? inicio[cor] : INICIAL_PADRAO;
     let promovidas = 0;
     for (const t of ['n', 'b', 'r', 'q']) promovidas += Math.max(0, c[t] - INICIAL[t]);
     const perdidas = [];
@@ -1187,15 +1233,21 @@ function comemorar(vencedor) {
   ultimoVencedor = vencedor;
   const euVenci = modo === 'local' ? vencedor !== null : vencedor === minhaCor;
   // Salva o resultado contra o bot na conta
-  if (modo === 'bot' && conta) {
+  if (modo === 'bot' && conta && !fenInicial) { // partidas do editor não contam
     const resultado = vencedor === null ? 'e' : euVenci ? 'v' : 'd';
     api('/progresso/bot', { resultado, nivel }).then((r) => (conta = r.usuario)).catch(() => {});
   }
   if (vencedor === null) SONS.empate();
   else if (euVenci) {
-    SONS.vitoria();
+    if (jogo.isCheckmate()) {
+      SONS.mate();
+      confete();
+      setTimeout(confete, 700); // xeque-mate ganha confete em dobro
+    } else {
+      SONS.vitoria();
+      confete();
+    }
     vibrar([60, 40, 60, 40, 160]);
-    confete();
   } else {
     SONS.derrota();
     vibrar(300);
@@ -1864,6 +1916,11 @@ function conectar() {
     if (r) jogarPartidaTorneio(codigo);
   });
 
+  socket.on('aviso-geral', (aviso) => {
+    if (aviso?.texto) SONS.msg();
+    mostrarAvisoGeral(aviso);
+  });
+
   // Ganhou uma conquista nova!
   socket.on('conquista', ({ icone, nome, desc }) => {
     SONS.vitoria();
@@ -2070,6 +2127,73 @@ $('btn-ranking').onclick = () => {
 };
 
 /* ---------- Perfil público ---------- */
+/* ---------- 📊 Estatísticas do jogador ---------- */
+async function carregarEstatisticas(nome) {
+  const el = $('pp-estatisticas');
+  el.textContent = 'Carregando...';
+  let s;
+  try { s = await api('/estatisticas/' + encodeURIComponent(nome)); } catch { el.textContent = 'Não foi possível carregar.'; return; }
+  el.innerHTML = '';
+  if (!s.total) {
+    el.textContent = 'Ainda sem partidas online entre contas para mostrar estatísticas.';
+    return;
+  }
+  const n = (x) => x.v + x.e + x.d;
+  const pct = (x) => (n(x) ? Math.round((100 * x.v) / n(x)) : 0);
+  const caixa = (titulo, largo) => {
+    const d = document.createElement('div');
+    d.className = 'est' + (largo ? ' largo' : '');
+    const b = document.createElement('b');
+    b.textContent = titulo;
+    d.appendChild(b);
+    el.appendChild(d);
+    return d;
+  };
+  const barra = (x) => {
+    const b = document.createElement('div');
+    b.className = 'barra-vde';
+    for (const k of ['v', 'e', 'd']) {
+      const s2 = document.createElement('span');
+      s2.className = k;
+      s2.style.width = (n(x) ? (100 * x[k]) / n(x) : 0) + '%';
+      b.appendChild(s2);
+    }
+    return b;
+  };
+  const texto = (t) => Object.assign(document.createElement('small'), { textContent: t });
+
+  for (const [cor, nomeCor] of [['w', '⚪ De brancas'], ['b', '⚫ De pretas']]) {
+    const x = s.porCor[cor];
+    const d = caixa(nomeCor);
+    d.append(barra(x), texto(`${pct(x)}% de vitórias · ${x.v}V ${x.e}E ${x.d}D`));
+  }
+  const RITMOS = { bullet: '⚡ Bullet (1–2 min)', blitz: '🔥 Blitz (3–5 min)', rapida: '🕐 Rápida (10+ min)', livre: '♾️ Sem relógio' };
+  for (const [k, rot] of Object.entries(RITMOS)) {
+    const x = s.porRitmo[k];
+    if (!n(x)) continue;
+    const d = caixa(rot);
+    d.append(barra(x), texto(`${pct(x)}% · ${n(x)} partidas`));
+  }
+  const geral = caixa('📌 Resumo');
+  const linhas = [`${s.total} partidas`, `${s.mediaLances} lances por partida (média)`];
+  if (s.primeiroLance) linhas.push(`Lance favorito de brancas: 1.${s.primeiroLance}`);
+  if (s.melhorHora) linhas.push(`Melhor horário: ${s.melhorHora.hora}h–${(s.melhorHora.hora + 1) % 24}h (${Math.round(s.melhorHora.pct * 100)}% de vitórias)`);
+  for (const l of linhas) geral.append(texto(l), document.createElement('br'));
+
+  if (s.aberturas.length) {
+    const d = caixa('📖 Aberturas mais jogadas', true);
+    for (const a of s.aberturas) {
+      const linha = document.createElement('div');
+      linha.className = 'est-ab';
+      linha.append(
+        Object.assign(document.createElement('span'), { textContent: `${a.cor === 'w' ? '⚪' : '⚫'} ${a.nome}` }),
+        Object.assign(document.createElement('span'), { className: 'nota', textContent: `${n(a)}× · ${pct(a)}% vitórias` })
+      );
+      d.appendChild(linha);
+    }
+  }
+}
+
 async function abrirPerfilPublico(nome) {
   let p;
   try {
@@ -2117,6 +2241,7 @@ async function abrirPerfilPublico(nome) {
   }
 
   desenharGraficoElo($('pp-grafico'), p.historicoElo);
+  carregarEstatisticas(p.nome);
 
   const conqEl = $('pp-conquistas');
   conqEl.innerHTML = '';
@@ -2238,8 +2363,9 @@ function desenharMini(el, fen, orient, marcas = {}) {
   }
 }
 
-function abrirReplay({ historico, brancas, pretas, resultado = '*', data = new Date(), orientacao = 'w', titulo }) {
-  const g = new Chess();
+function abrirReplay({ historico, brancas, pretas, resultado = '*', data = new Date(), orientacao = 'w', titulo, fen = null }) {
+  const g = fen ? new Chess(fen) : new Chess();
+  rp.fen = fen;
   rp.posicoes = [g.fen()];
   rp.lances = [];
   for (const san of historico) {
@@ -2438,7 +2564,7 @@ function desenharGraficoReplay() {
 
 // PGN: formato padrão de partidas de xadrez (abre no Lichess, Chess.com etc.)
 $('rp-pgn').onclick = () => {
-  const g = new Chess();
+  const g = rp.fen ? new Chess(rp.fen) : new Chess(); // posição do editor entra no PGN como [FEN]
   const d = rp.data;
   const data = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   g.header('Event', 'Partida no Xadrez', 'Site', location.origin, 'Date', data, 'White', rp.brancas, 'Black', rp.pretas, 'Result', rp.resultado);
@@ -2488,6 +2614,7 @@ $('btn-rever').onclick = () => {
     pretas: nome('b'),
     resultado: resultadoAtualPgn(),
     orientacao: modo === 'local' ? 'w' : minhaCor,
+    fen: modo === 'online' ? null : fenInicial,
   });
 };
 
@@ -2952,6 +3079,21 @@ async function carregarAdmin() {
         grade.appendChild(d);
       }
       el.appendChild(grade);
+      // 📢 Aviso para todos (faixa no topo do site)
+      const avisoBox = document.createElement('div');
+      avisoBox.className = 'backup';
+      const avTxt = document.createElement('p');
+      avTxt.className = 'nota';
+      avTxt.textContent = '📢 Aviso para todos: aparece numa faixa no topo do site para todo mundo (ex.: "Torneio hoje às 20h!"). Deixe vazio e publique para tirar o aviso.';
+      const avLinha = document.createElement('div');
+      avLinha.className = 'linha';
+      const avInput = Object.assign(document.createElement('input'), { maxLength: 200, placeholder: 'Escreva o aviso...', style: 'flex:1;min-width:0' });
+      try { avInput.value = (await (await fetch('/api/aviso')).json()).texto || ''; } catch { /* sem aviso */ }
+      avLinha.append(avInput, botaoAdmin('📢 Publicar', async () => {
+        try { avisar((await api('/admin/aviso', { texto: avInput.value })).texto); } catch (err) { avisar(err.message); }
+      }, 'destaque'));
+      avisoBox.append(avTxt, avLinha);
+      el.appendChild(avisoBox);
       // Backup: baixa uma cópia de todo o banco (guarde no seu computador)
       const backup = document.createElement('div');
       backup.className = 'backup';
@@ -3501,6 +3643,213 @@ $('torneio-criar').onsubmit = async (e) => {
   } catch (err) {
     avisar(err.message);
   }
+};
+
+/* ============================================================
+   ✏️ EDITOR DE POSIÇÃO
+============================================================ */
+const FEN_PADRAO = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const ed = { casas: {}, peca: 'wq', virado: false }; // casas: { e1: 'wk', ... }
+
+function edCarregarFen(fen) {
+  const [posicao, vez] = String(fen || '').trim().split(/\s+/);
+  const linhas = (posicao || '').split('/');
+  if (linhas.length !== 8) return false;
+  const casas = {};
+  for (let i = 0; i < 8; i++) {
+    let col = 0;
+    for (const ch of linhas[i]) {
+      if (/[1-8]/.test(ch)) col += Number(ch);
+      else if (/[prnbqkPRNBQK]/.test(ch) && col < 8) {
+        casas[COLUNAS[col] + (8 - i)] = (ch === ch.toUpperCase() ? 'w' : 'b') + ch.toLowerCase();
+        col++;
+      } else return false;
+    }
+    if (col !== 8) return false;
+  }
+  ed.casas = casas;
+  $('ed-vez').value = vez === 'b' ? 'b' : 'w';
+  return true;
+}
+
+function edFen() {
+  const linhas = [];
+  for (let r = 8; r >= 1; r--) {
+    let s = '';
+    let vazias = 0;
+    for (let c = 0; c < 8; c++) {
+      const p = ed.casas[COLUNAS[c] + r];
+      if (!p) { vazias++; continue; }
+      if (vazias) { s += vazias; vazias = 0; }
+      s += p[0] === 'w' ? p[1].toUpperCase() : p[1];
+    }
+    linhas.push(s + (vazias || ''));
+  }
+  // Roque: vale se o rei e a torre ainda estão nas casas de origem
+  const em = (casa, p) => ed.casas[casa] === p;
+  let roque = '';
+  if (em('e1', 'wk') && em('h1', 'wr')) roque += 'K';
+  if (em('e1', 'wk') && em('a1', 'wr')) roque += 'Q';
+  if (em('e8', 'bk') && em('h8', 'br')) roque += 'k';
+  if (em('e8', 'bk') && em('a8', 'br')) roque += 'q';
+  return `${linhas.join('/')} ${$('ed-vez').value} ${roque || '-'} - 0 1`;
+}
+
+// Confere se dá para jogar a partir desta posição. Devolve uma mensagem de erro (ou null)
+function edProblema(fen) {
+  const pecas = Object.entries(ed.casas);
+  const reis = (cor) => pecas.filter(([, p]) => p === cor + 'k').length;
+  if (reis('w') !== 1 || reis('b') !== 1) return 'Cada lado precisa ter exatamente 1 rei.';
+  if (pecas.some(([casa, p]) => p[1] === 'p' && (casa[1] === '1' || casa[1] === '8'))) return 'Peão não pode ficar na primeira nem na última fileira.';
+  let g;
+  try { g = new Chess(fen); } catch { return 'Essa posição não é válida.'; }
+  // O rei de quem NÃO vai jogar não pode estar em xeque (seria capturado)
+  const outra = fen.replace(/ [wb] /, ($0) => ($0 === ' w ' ? ' b ' : ' w '));
+  try { if (new Chess(outra).inCheck()) return `O rei das ${$('ed-vez').value === 'w' ? 'pretas' : 'brancas'} está em xeque, mas é a vez das ${$('ed-vez').value === 'w' ? 'brancas' : 'pretas'}. Troque "Quem joga".`; } catch { /* ok */ }
+  if (g.isCheckmate()) return 'Essa posição já é xeque-mate. 😄';
+  if (g.isStalemate()) return 'Essa posição já é afogamento (empate).';
+  return null;
+}
+
+function edDesenhar() {
+  const el = $('ed-tabuleiro');
+  el.innerHTML = '';
+  const linhas = ed.virado ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
+  const colunas = ed.virado ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const r of linhas) {
+    for (const c of colunas) {
+      const casa = COLUNAS[c] + r;
+      const div = document.createElement('div');
+      div.className = 'casa ' + ((c + r) % 2 === 1 ? 'escura' : 'clara');
+      const p = ed.casas[casa];
+      if (p) {
+        const span = document.createElement('span');
+        span.className = 'peca ' + (p[0] === 'w' ? 'branca' : 'preta');
+        span.innerHTML = svgPeca(p[1]);
+        div.appendChild(span);
+      }
+      if (c === colunas[0]) div.appendChild(coordenada(String(r), 'rank'));
+      if (r === linhas[7]) div.appendChild(coordenada(COLUNAS[c], 'file'));
+      div.onclick = () => {
+        if (ed.peca === 'apagar' || ed.casas[casa] === ed.peca) delete ed.casas[casa];
+        else {
+          // Só um rei de cada cor: colocar outro tira o antigo do lugar
+          if (ed.peca[1] === 'k') for (const [k, v] of Object.entries(ed.casas)) if (v === ed.peca) delete ed.casas[k];
+          ed.casas[casa] = ed.peca;
+        }
+        edAtualizar();
+      };
+      el.appendChild(div);
+    }
+  }
+}
+
+function edAtualizar() {
+  edDesenhar();
+  const fen = edFen();
+  $('ed-fen').value = fen;
+  const problema = edProblema(fen);
+  $('ed-erro').hidden = !problema;
+  $('ed-erro').textContent = problema || '';
+  for (const id of ['ed-bot', 'ed-local', 'ed-analisar']) $(id).disabled = !!problema;
+  $('ed-melhor').hidden = true;
+  guardar.salvar('xadrez-editor', fen);
+}
+
+function edPaletas() {
+  for (const cor of ['b', 'w']) {
+    const el = $(cor === 'w' ? 'ed-paleta-brancas' : 'ed-paleta-pretas');
+    el.innerHTML = '';
+    for (const t of ['k', 'q', 'r', 'b', 'n', 'p']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = { k: 'Rei', q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo', p: 'Peão' }[t];
+      b.dataset.peca = cor + t;
+      const span = document.createElement('span');
+      span.className = 'peca ' + (cor === 'w' ? 'branca' : 'preta');
+      span.innerHTML = svgPeca(t);
+      b.appendChild(span);
+      el.appendChild(b);
+    }
+    if (cor === 'w') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = 'Apagar casas';
+      b.dataset.peca = 'apagar';
+      b.textContent = '🧽';
+      el.appendChild(b);
+    }
+  }
+  document.querySelectorAll('.ed-paleta button').forEach((b) => {
+    b.classList.toggle('ativa', b.dataset.peca === ed.peca);
+    b.onclick = () => {
+      ed.peca = b.dataset.peca;
+      document.querySelectorAll('.ed-paleta button').forEach((x) => x.classList.toggle('ativa', x === b));
+    };
+  });
+}
+
+$('btn-editor').onclick = () => {
+  if (!edCarregarFen(guardar.ler('xadrez-editor', FEN_PADRAO))) edCarregarFen(FEN_PADRAO);
+  edPaletas();
+  edAtualizar();
+  $('editor').hidden = false;
+};
+$('ed-fechar').onclick = () => ($('editor').hidden = true);
+$('ed-vez').onchange = edAtualizar;
+$('ed-inicial').onclick = () => { edCarregarFen(FEN_PADRAO); edAtualizar(); };
+$('ed-limpar').onclick = () => { ed.casas = {}; edAtualizar(); };
+$('ed-virar').onclick = () => { ed.virado = !ed.virado; edDesenhar(); };
+$('ed-fen').onchange = () => {
+  if (edCarregarFen($('ed-fen').value)) edAtualizar();
+  else avisar('FEN inválido. Confira o texto colado.');
+};
+$('ed-copiar').onclick = async () => {
+  try { await navigator.clipboard.writeText($('ed-fen').value); avisar('FEN copiado! 📋'); } catch { $('ed-fen').select(); }
+};
+$('ed-bot').onclick = () => {
+  const fen = edFen();
+  if (edProblema(fen)) return;
+  $('editor').hidden = true;
+  // Você joga com o lado que tem a vez; o bot usa o nível escolhido em "Contra o bot"
+  iniciarBot(fen, $('ed-vez').value);
+  $('info').textContent = '✏️ Posição do editor (não conta para conquistas). ' + $('info').textContent;
+};
+$('ed-local').onclick = () => {
+  const fen = edFen();
+  if (edProblema(fen)) return;
+  $('editor').hidden = true;
+  iniciarLocal(fen);
+  $('info').textContent = '✏️ Posição do editor · dois jogadores no mesmo aparelho.';
+};
+$('ed-analisar').onclick = async () => {
+  const fen = edFen();
+  if (edProblema(fen)) return;
+  $('ed-melhor').hidden = false;
+  $('ed-melhor').textContent = '🔬 Stockfish pensando...';
+  const r = await perguntarStockfish(fen, { skill: 20, depth: 16, tempo: 2500 });
+  if (edFen() !== fen) return; // mudou a posição enquanto pensava
+  if (!r) { $('ed-melhor').textContent = 'Não consegui falar com o Stockfish agora. Tente de novo.'; return; }
+  const g = new Chess(fen);
+  const m = g.move(r.lance);
+  let aval = '';
+  if (r.aval) {
+    // O Stockfish avalia do ponto de vista de quem joga; a barra usa o das brancas
+    const sinal = $('ed-vez').value === 'w' ? 1 : -1;
+    if (r.aval.tipo === 'mate') aval = ` · mate em ${Math.abs(r.aval.valor)}`;
+    else aval = ` · avaliação ${avalTexto(sinal * r.aval.valor)} (+ = brancas melhor)`;
+  }
+  $('ed-melhor').textContent = `🔬 Melhor lance: ${m.san}${aval}`;
+  // Marca o lance no tabuleiro do editor
+  const casas = $('ed-tabuleiro').children;
+  for (const div of casas) div.classList.remove('dica');
+  const idx = (casa) => {
+    const c = COLUNAS.indexOf(casa[0]);
+    const r2 = Number(casa[1]);
+    return ed.virado ? (r2 - 1) * 8 + (7 - c) : (8 - r2) * 8 + c;
+  };
+  casas[idx(m.from)]?.classList.add('dica');
+  casas[idx(m.to)]?.classList.add('dica');
 };
 
 /* ============================================================

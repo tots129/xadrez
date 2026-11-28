@@ -5,6 +5,7 @@ import { q, bancoAtivo } from './db.js';
 import { filtrarTexto } from './filtro.js';
 import { emailAtivo, enviarEmail, modeloEmail } from './email.js';
 import { avancarMissao, comprasDe, LOJA, definirAvisoDeMissao } from './missoes.js';
+import { registrarDuelo, clubeDe } from './clubes.js';
 
 /* ---------- Moderação: quem está proibido de falar e IPs banidos (guardados também na memória) ---------- */
 export const silenciados = new Set(); // ids de contas proibidas de usar o chat
@@ -272,6 +273,9 @@ export async function registrarPartida({ branco, preto, vencedor, motivo, lances
   };
   await q('INSERT INTO elo_historico (usuario_id, elo, delta, partida_id) VALUES ($1, $2, $3, $5), ($4, $6, $7, $5)',
     [branco.usuarioId, nb, mudanca.w.delta, preto.usuarioId, partida.id, np, mudanca.b.delta]);
+
+  // 🛡️ Duelo de clubes (só conta entre membros de clubes diferentes)
+  await registrarDuelo(branco.usuarioId, preto.usuarioId, vencedor).catch((e) => console.error('Erro no duelo de clubes:', e.message));
 
   // ELO do ritmo (bullet/blitz/rápida): mesma conta, mas só com partidas daquele ritmo
   const ritmo = ritmoDaPartida(minutos);
@@ -721,6 +725,7 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
       ...publico,
       ...presenca(id),
       souEu: req.usuario?.id === id,
+      clube: await clubeDe(id),
       amizade: amizade[0] ? (amizade[0].aceita ? 'amigos' : amizade[0].de === req.usuario.id ? 'enviado' : 'recebido') : null,
       conquistas: conquistas.map((c) => ({ ...c, ...CONQUISTAS[c.codigo] })),
       historicoElo,
@@ -843,7 +848,7 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
 
   r.get('/admin/partidas', soAdmin, async (req, res) => {
     const rows = await q(
-      `SELECT branco_nome, preto_nome, vencedor, motivo, lances, criado_em
+      `SELECT id, branco_nome, preto_nome, vencedor, motivo, lances, criado_em, destaque, historico IS NOT NULL AS tem_replay
        FROM partidas ORDER BY criado_em DESC LIMIT 100`
     );
     res.json(rows);

@@ -242,6 +242,43 @@ const ESQUEMA = [
     criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
     atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // 🛡️ Clubes, membros e pontos do duelo de clubes de cada semana
+  `CREATE TABLE IF NOT EXISTS clubes (
+    id SERIAL PRIMARY KEY,
+    nome TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    icone TEXT NOT NULL DEFAULT '🛡️',
+    descricao TEXT,
+    dono INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS clube_membros (
+    clube_id INT NOT NULL REFERENCES clubes(id) ON DELETE CASCADE,
+    usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    entrou_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS clube_duelos (
+    clube_id INT NOT NULL REFERENCES clubes(id) ON DELETE CASCADE,
+    semana DATE NOT NULL,
+    pontos INT NOT NULL DEFAULT 0,
+    jogos INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (clube_id, semana)
+  )`,
+  // 🕵️ Detector de trapaça: quem o admin já conferiu (não aparece de novo por um tempo)
+  `CREATE TABLE IF NOT EXISTS trapaca_ok (
+    usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    ate TIMESTAMPTZ NOT NULL
+  )`,
+  // ⭐ Partidas destacadas pelo admin (aparecem em "Partidas da semana")
+  `ALTER TABLE partidas ADD COLUMN IF NOT EXISTS destaque BOOLEAN NOT NULL DEFAULT false`,
+  // 🔔 Aparelhos que pediram notificação (Web Push)
+  `CREATE TABLE IF NOT EXISTS push_inscricoes (
+    endpoint TEXT PRIMARY KEY,
+    usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   `CREATE TABLE IF NOT EXISTS rush_recordes (
     usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     pontos INT NOT NULL,

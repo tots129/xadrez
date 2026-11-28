@@ -134,6 +134,58 @@ export function rotasExtras({ io }) {
     res.status(r2.erro ? 400 : 200).json(r2);
   });
 
+  /* ---------- ⭐ Partidas da semana ---------- */
+  // As destacadas pelo admin primeiro; depois as de maior nível (soma do ELO dos dois antes da partida)
+  r.get('/semana', async (req, res) => {
+    if (!bancoAtivo()) return res.json([]);
+    const lista = await q(
+      `SELECT p.id, p.branco_nome, p.preto_nome, p.vencedor, p.motivo, p.lances, p.criado_em, p.destaque, p.historico,
+              coalesce((SELECT sum(h.elo - h.delta) FROM elo_historico h WHERE h.partida_id = p.id), 0)::int AS nivel
+       FROM partidas p
+       WHERE p.criado_em > now() - interval '7 days' AND p.historico IS NOT NULL AND p.branco IS NOT NULL AND p.preto IS NOT NULL
+         AND (p.destaque OR p.lances >= 20)
+       ORDER BY p.destaque DESC, nivel DESC, p.lances DESC LIMIT 8`
+    );
+    res.json(lista.map(({ historico, ...p }) => ({ ...p, abertura: nomeDaAbertura(String(historico).split(' ')) })));
+  });
+  r.post('/admin/destacar', quem, soAdmin, async (req, res) => {
+    const [p] = await q('UPDATE partidas SET destaque = $2 WHERE id = $1 RETURNING id', [Number(req.body?.id) || 0, !!req.body?.destaque]);
+    if (!p) return res.status(404).json({ erro: 'Partida não encontrada.' });
+    res.json({ ok: true, texto: req.body?.destaque ? '⭐ Partida destacada na página da semana!' : 'Destaque removido.' });
+  });
+
+  /* ---------- 🕵️ Detector de trapaça (admin) ---------- */
+  // Sinais de alerta: muitas vitórias, subida de ELO muito rápida, denúncias de trapaça.
+  // A análise com o Stockfish (precisão parecida com a de um computador) roda no navegador do admin.
+  r.get('/admin/suspeitos', quem, soAdmin, async (req, res) => {
+    const linhas = await q(
+      `SELECT u.id, u.nome, round(u.elo)::int AS elo, u.vitorias, u.derrotas, u.empates, u.bloqueado,
+              coalesce((SELECT sum(delta) FROM elo_historico h WHERE h.usuario_id = u.id AND h.criado_em > now() - interval '24 hours'), 0)::int AS subida24h,
+              (SELECT count(*)::int FROM denuncias d WHERE d.denunciado_id = u.id AND d.motivo = 'trapaca' AND d.estado = 'aberta') AS denuncias
+       FROM usuarios u
+       WHERE NOT u.bloqueado AND NOT EXISTS (SELECT 1 FROM trapaca_ok t WHERE t.usuario_id = u.id AND t.ate > now())`
+    );
+    const suspeitos = [];
+    for (const u of linhas) {
+      const total = u.vitorias + u.derrotas + u.empates;
+      const razoes = [];
+      if (total >= 10 && u.vitorias / total >= 0.8) razoes.push(`ganhou ${Math.round((100 * u.vitorias) / total)}% de ${total} partidas`);
+      if (u.subida24h >= 250) razoes.push(`subiu ${u.subida24h} de ELO em 24h`);
+      if (u.denuncias) razoes.push(`${u.denuncias} denúncia(s) de trapaça`);
+      if (!razoes.length) continue;
+      const partidas = await q(
+        `SELECT id, branco = $1 AS de_brancas FROM partidas WHERE (branco = $1 OR preto = $1) AND historico IS NOT NULL AND lances >= 16
+         ORDER BY id DESC LIMIT 5`, [u.id]);
+      suspeitos.push({ id: u.id, nome: u.nome, elo: u.elo, razoes, partidas });
+    }
+    res.json(suspeitos);
+  });
+  r.post('/admin/suspeitos/ok', quem, soAdmin, async (req, res) => {
+    await q(`INSERT INTO trapaca_ok (usuario_id, ate) VALUES ($1, now() + interval '30 days')
+             ON CONFLICT (usuario_id) DO UPDATE SET ate = EXCLUDED.ate`, [Number(req.body?.id) || 0]);
+    res.json({ ok: true, texto: 'Marcado como conferido. Não aparece de novo por 30 dias.' });
+  });
+
   /* ---------- ⚡ Puzzle Rush ---------- */
   r.post('/rush', quem, precisaLogin, async (req, res) => {
     const pontos = Math.max(0, Math.min(200, Math.floor(Number(req.body?.pontos) || 0)));

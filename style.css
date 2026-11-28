@@ -822,3 +822,10 @@ body[data-pecas='fantasma'] .preta  { --p-fill: rgba(40, 40, 60, 0.5); --p-borda
 .torneio-auto input[type='checkbox'] { width: auto; margin: 0; }
 
 .variante-desc { flex-basis: 100%; text-align: center; }
+
+/* ---------- 🛡️ Clubes e 🕵️ trapaça ---------- */
+.clubes-caixa { width: min(96vw, 860px); text-align: left; }
+.clube-meu { margin: 8px 0; }
+.clube-criar { margin: 8px 0; padding: 10px; border-radius: 10px; background: var(--bg2); flex-wrap: wrap; }
+.clube-criar .cl-tag { width: 120px; text-transform: uppercase; }
+.suspeito { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin: 8px 0; border-radius: 10px; background: var(--card2); text-align: left; }

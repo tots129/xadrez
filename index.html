@@ -53,12 +53,19 @@
           </select>
         </label>
         <button id="btn-missoes" class="icone" title="Missões e loja" hidden>🎯</button>
+        <select id="idioma" aria-label="Idioma / Language" class="idioma">
+          <option value="pt">🇧🇷 PT</option>
+          <option value="en">🇺🇸 EN</option>
+          <option value="es">🇪🇸 ES</option>
+        </select>
         <button id="btn-instalar" class="icone" title="Instalar como app" hidden>📲</button>
         <button id="btn-som" class="icone" title="Desligar sons">🔊</button>
         <button id="btn-ranking" class="icone" title="Ranking">🏆</button>
         <button id="btn-aulas" class="icone" title="Aulas de xadrez">📚</button>
         <button id="btn-torneios" class="icone" title="Torneios">🏟️</button>
         <button id="btn-ao-vivo" class="icone" title="Assistir partidas ao vivo">👁</button>
+        <button id="btn-clubes" class="icone" title="Clubes">🛡️</button>
+        <button id="btn-semana" class="icone" title="Partidas da semana">⭐</button>
         <button id="btn-conta" class="conta-btn" hidden>👤 Entrar</button>
         <button id="btn-admin" class="conta-btn" hidden>🛠️ Admin</button>
       </div>
@@ -432,6 +439,11 @@
       <div id="amigos-lista"></div>
       <div id="amigos-enviados"></div>
 
+      <div class="linha notif-linha">
+        <button id="btn-notificacoes" type="button">🔔 Ativar notificações neste aparelho</button>
+        <small id="notif-info" class="nota">Receba aviso no celular quando for sua vez no torneio, na correspondência ou chegar mensagem, mesmo com o site fechado.</small>
+      </div>
+
       <h3>📨 Partidas por correspondência</h3>
       <small class="nota">Jogue com calma: cada um tem 1 dia para fazer o lance. Desafie um amigo pelo botão 📨 na lista de amigos.</small>
       <div id="corresp-lista" class="partidas"></div>
@@ -694,8 +706,42 @@
         <button type="button" class="aba-admin" data-aba="salas">♟️ Salas</button>
         <button type="button" class="aba-admin" data-aba="partidas">📜 Partidas</button>
         <button type="button" class="aba-admin" data-aba="ips">🚫 IPs</button>
+        <button type="button" class="aba-admin" data-aba="trapaca">🕵️ Trapaça</button>
       </div>
       <div id="admin-conteudo" class="admin-conteudo"></div>
+    </div>
+  </div>
+
+  <!-- 🛡️ Clubes -->
+  <div id="clubes" class="overlay" hidden>
+    <div class="caixa clubes-caixa">
+      <div class="admin-topo">
+        <p>🛡️ Clubes</p>
+        <button id="clubes-fechar" class="destaque">Fechar</button>
+      </div>
+      <small class="nota">Entre num clube (ou crie o seu). Quando membros de clubes diferentes jogam online valendo ELO, o clube de quem ganha leva 2 pontos (empate: 1). O clube com mais pontos na semana é o campeão!</small>
+      <div id="clube-meu" class="clube-meu"></div>
+      <form id="clube-criar" class="linha clube-criar" hidden>
+        <select id="cl-icone" aria-label="Ícone do clube"></select>
+        <input id="cl-nome" maxlength="30" placeholder="Nome do clube" />
+        <input id="cl-tag" maxlength="5" placeholder="Sigla (ex.: REIS)" class="cl-tag" />
+        <input id="cl-desc" maxlength="200" placeholder="Descrição (opcional)" class="tn-descricao" />
+        <button type="submit" class="destaque">➕ Criar clube</button>
+      </form>
+      <div class="torneios-corpo">
+        <div id="clubes-lista" class="torneios-lista"></div>
+        <div id="clube-detalhe" class="torneio-detalhe"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⭐ Partidas da semana -->
+  <div id="semana" class="overlay" hidden>
+    <div class="caixa ranking-caixa">
+      <p>⭐ Partidas da semana</p>
+      <small class="nota">As partidas mais fortes dos últimos 7 dias (e as escolhidas pelo administrador). Clique em ▶ para rever e analisar.</small>
+      <div id="semana-lista" class="partidas"></div>
+      <div class="dialogo-botoes"><button id="semana-fechar">Fechar</button></div>
     </div>
   </div>
 

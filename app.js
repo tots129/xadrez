@@ -2,6 +2,7 @@
 import { PROBLEMAS } from './problemas.js';
 import { AULAS } from './aulas.js';
 import { ABERTURAS } from './aberturas.js';
+import { iniciarIdioma } from './i18n.js';
 import { VARIANTES, MOTIVOS_VARIANTE, ehVariante, fenInicialDa, lancesLegais, aplicarLance, reconstruir, lanceQueGanha } from './variantes.js';
 
 /* ============================================================
@@ -2369,7 +2370,7 @@ async function abrirPerfilPublico(nome) {
   $('perfil-pub').hidden = false;
   const lg = liga(p.elo);
   $('pp-nome').textContent = `${p.avatar || '👤'} ${p.nome}`;
-  $('pp-sub').textContent = `${p.jogando ? '🟡 jogando agora' : p.online ? '🟢 online' : '⚪ offline'} · jogando desde ${new Date(p.criado_em).toLocaleDateString('pt-BR')}`;
+  $('pp-sub').textContent = `${p.jogando ? '🟡 jogando agora' : p.online ? '🟢 online' : '⚪ offline'} · jogando desde ${new Date(p.criado_em).toLocaleDateString('pt-BR')}` + (p.clube ? ` · ${p.clube.icone} ${p.clube.nome} [${p.clube.tag}]` : '');
   $('pp-elo').textContent = eloTexto(p.elo);
   $('pp-liga').textContent = `ELO · liga ${lg.nome}`;
   $('pp-online').textContent = `${p.vitorias}/${p.empates}/${p.derrotas}`;
@@ -2983,6 +2984,7 @@ async function abrirPerfil() {
   $('perfil-nome').textContent = conta.nome;
   $('perfil-email').textContent = conta.email || '';
   carregarCorresp();
+  atualizarBotaoNotificacoes();
   // Situação do e-mail (confirmado ou não)
   const st = $('email-status');
   st.innerHTML = '';
@@ -3405,10 +3407,13 @@ async function carregarAdmin() {
       const lista = await api('/admin/partidas');
       el.innerHTML = '';
       el.appendChild(tabela(
-        ['Quando', 'Brancas', 'Pretas', 'Resultado', 'Motivo', 'Lances'],
+        ['Quando', 'Brancas', 'Pretas', 'Resultado', 'Motivo', 'Lances', ''],
         lista.map((p) => [dataHora(p.criado_em), p.branco_nome, p.preto_nome,
-          p.vencedor === 'w' ? 'Brancas venceram' : p.vencedor === 'b' ? 'Pretas venceram' : 'Empate', MOTIVOS[p.motivo] || p.motivo, p.lances])
+          p.vencedor === 'w' ? 'Brancas venceram' : p.vencedor === 'b' ? 'Pretas venceram' : 'Empate', MOTIVOS[p.motivo] || p.motivo, p.lances,
+          p.tem_replay ? botaoAdmin(p.destaque ? '⭐ Destacada' : '☆ Destacar', () => acaoAdmin('/admin/destacar', { id: p.id, destaque: !p.destaque }), p.destaque ? 'destaque' : '') : ''])
       ));
+    } else if (abaAdmin === 'trapaca') {
+      await mostrarSuspeitos(el);
     }
   } catch (err) {
     el.textContent = err.message;
@@ -3962,6 +3967,281 @@ $('torneio-criar').onsubmit = async (e) => {
     avisar(err.message);
   }
 };
+
+/* ============================================================
+   🔔 NOTIFICAÇÕES NO CELULAR (Web Push)
+============================================================ */
+const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+// A chave do servidor vem em base64url; o navegador quer os bytes
+function chaveEmBytes(b64) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function inscricaoAtual() {
+  if (!pushSuportado()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function atualizarBotaoNotificacoes() {
+  const b = $('btn-notificacoes');
+  if (!b) return;
+  if (!pushSuportado()) {
+    b.disabled = true;
+    b.textContent = '🔕 Este navegador não tem notificações';
+    if (/iPhone|iPad/.test(navigator.userAgent)) $('notif-info').textContent = 'No iPhone: primeiro instale o site (Compartilhar ⬆️ → Adicionar à Tela de Início) e abra pelo ícone. Aí este botão funciona.';
+    return;
+  }
+  const ativa = !!(await inscricaoAtual());
+  b.textContent = ativa ? '🔕 Desligar notificações neste aparelho' : '🔔 Ativar notificações neste aparelho';
+  b.dataset.ativa = ativa ? '1' : '';
+}
+$('btn-notificacoes').onclick = async () => {
+  try {
+    const atual = await inscricaoAtual();
+    if (atual) {
+      await api('/push/cancelar', { endpoint: atual.endpoint }).catch(() => {});
+      await atual.unsubscribe();
+      avisar('🔕 Notificações desligadas neste aparelho.');
+      return atualizarBotaoNotificacoes();
+    }
+    const permissao = await Notification.requestPermission();
+    if (permissao !== 'granted') return avisar('Você não permitiu as notificações. Dá para mudar isso nas configurações do navegador.');
+    const reg = await navigator.serviceWorker.ready;
+    const { chave } = await api('/push/chave');
+    const insc = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveEmBytes(chave) });
+    avisar((await api('/push/inscrever', insc.toJSON())).texto);
+  } catch (err) {
+    avisar('Não consegui ligar as notificações: ' + err.message);
+  }
+  atualizarBotaoNotificacoes();
+};
+
+/* ============================================================
+   🛡️ CLUBES
+============================================================ */
+let clubeAberto = null;
+async function carregarClubes(abrirId) {
+  let r;
+  try { r = await (await fetch('/api/clubes', { credentials: 'same-origin' })).json(); } catch { $('clubes-lista').textContent = 'Não foi possível carregar.'; return; }
+  if (r.erro) { $('clubes-lista').textContent = r.erro; return; }
+  // Meu clube / criar clube
+  const meu = $('clube-meu');
+  meu.innerHTML = '';
+  if (!conta) meu.innerHTML = '<p class="nota">Entre na sua conta para participar de um clube.</p>';
+  else if (r.meu) meu.appendChild(Object.assign(document.createElement('p'), { textContent: `Seu clube: ${r.meu.icone} ${r.meu.nome} [${r.meu.tag}]` }));
+  $('clube-criar').hidden = !conta || !!r.meu;
+  if (!$('cl-icone').options.length) for (const i of r.icones) $('cl-icone').add(new Option(i, i));
+  // Campeões das semanas passadas
+  if (r.campeoes?.length) {
+    meu.appendChild(Object.assign(document.createElement('small'), {
+      className: 'nota',
+      textContent: '🏆 Campeões: ' + r.campeoes.map((c) => `${c.icone} ${c.nome} (${new Date(c.semana + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${c.pontos} pts)`).join(' · '),
+    }));
+  }
+  const lista = $('clubes-lista');
+  lista.innerHTML = '';
+  if (!r.clubes.length) lista.innerHTML = '<p class="nota">Nenhum clube ainda. Crie o primeiro!</p>';
+  r.clubes.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'torneio-item' + (c.id === abrirId ? ' ativo' : '');
+    b.append(
+      Object.assign(document.createElement('b'), { textContent: `${['🥇', '🥈', '🥉'][i] || ''} ${c.icone} ${c.nome}`.trim() }),
+      Object.assign(document.createElement('small'), { textContent: `[${c.tag}] · ${c.membros} membros · força ${c.forca} · ⚔️ ${c.pontos_semana} pts na semana` })
+    );
+    b.onclick = () => carregarClubes(c.id);
+    lista.appendChild(b);
+  });
+  const id = abrirId || r.meu?.id || r.clubes[0]?.id;
+  if (id) mostrarClube(id);
+  else $('clube-detalhe').innerHTML = '';
+}
+
+async function mostrarClube(id) {
+  clubeAberto = id;
+  const el = $('clube-detalhe');
+  let c;
+  try { c = await api('/clubes/' + id); } catch (err) { el.textContent = err.message; return; }
+  el.innerHTML = '';
+  el.append(
+    Object.assign(document.createElement('h3'), { textContent: `${c.icone} ${c.nome} [${c.tag}]` }),
+    Object.assign(document.createElement('p'), { className: 'nota', textContent: c.descricao || 'Sem descrição.' })
+  );
+  const acoes = document.createElement('div');
+  acoes.className = 'linha';
+  const acao = (caminho, corpo = {}, confirmar) => async () => {
+    if (confirmar) {
+      $('clubes').hidden = true;
+      const ok = await perguntar(confirmar, 'Sim', 'Não');
+      $('clubes').hidden = false;
+      if (!ok) return;
+    }
+    try { avisar((await api(`/clubes/${id}/${caminho}`, corpo)).texto); } catch (err) { avisar(err.message); }
+    carregarClubes(caminho === 'sair' ? null : id);
+  };
+  if (conta && !c.tenhoClube) acoes.appendChild(botaoAdmin('➕ Entrar no clube', acao('entrar'), 'destaque'));
+  if (c.souMembro) acoes.appendChild(botaoAdmin('Sair do clube', acao('sair', {}, `Sair do clube ${c.nome}?`), 'perigo'));
+  el.appendChild(acoes);
+  const h = Object.assign(document.createElement('h3'), { textContent: `👥 Membros (${c.membros.length})` });
+  const tab = document.createElement('table');
+  tab.className = 'arena-tabela';
+  const corpo = document.createElement('tbody');
+  for (const m of c.membros) {
+    const tr = document.createElement('tr');
+    const nome = document.createElement('td');
+    nome.append(m.avatar ? m.avatar + ' ' : '', linkPerfil(m.nome), m.id === c.dono ? ' 👑' : '');
+    const fim = document.createElement('td');
+    if (c.souDono && m.id !== c.euId) fim.appendChild(botaoAdmin('Remover', acao('remover', { usuario: m.id }, `Tirar ${m.nome} do clube?`)));
+    tr.append(nome, Object.assign(document.createElement('td'), { textContent: eloTexto(m.elo) }), fim);
+    corpo.appendChild(tr);
+  }
+  tab.appendChild(corpo);
+  el.append(h, tab);
+}
+
+$('btn-clubes').onclick = () => {
+  $('clubes').hidden = false;
+  carregarClubes(clubeAberto);
+};
+$('clubes-fechar').onclick = () => ($('clubes').hidden = true);
+$('clube-criar').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('/clubes', { nome: $('cl-nome').value, tag: $('cl-tag').value, icone: $('cl-icone').value, descricao: $('cl-desc').value });
+    avisar(r.texto);
+    for (const id of ['cl-nome', 'cl-tag', 'cl-desc']) $(id).value = '';
+    carregarClubes(r.id);
+  } catch (err) { avisar(err.message); }
+};
+
+/* ============================================================
+   ⭐ PARTIDAS DA SEMANA
+============================================================ */
+$('btn-semana').onclick = async () => {
+  $('semana').hidden = false;
+  const el = $('semana-lista');
+  el.textContent = 'Carregando...';
+  try {
+    const lista = await (await fetch('/api/semana')).json();
+    el.innerHTML = '';
+    if (!lista.length) el.innerHTML = '<p class="nota">Nenhuma partida forte nesta semana ainda. Jogue online!</p>';
+    for (const p of lista) {
+      const d = document.createElement('div');
+      d.className = 'partida';
+      const res = p.vencedor === 'w' ? '1-0' : p.vencedor === 'b' ? '0-1' : '½-½';
+      d.append(Object.assign(document.createElement('span'), {
+        textContent: `${p.destaque ? '⭐ ' : ''}${p.branco_nome} × ${p.preto_nome} · ${res} · ${p.abertura || ''} · ${Math.ceil(p.lances / 2)} lances · ${new Date(p.criado_em).toLocaleDateString('pt-BR')}`,
+      }), botaoReplay(p.id, 'w'));
+      el.appendChild(d);
+    }
+  } catch {
+    el.textContent = 'Não foi possível carregar.';
+  }
+};
+$('semana-fechar').onclick = () => ($('semana').hidden = true);
+
+/* ============================================================
+   🕵️ DETECTOR DE TRAPAÇA (painel do admin)
+============================================================ */
+// Precisão de UM jogador numa partida, com o Stockfish (no navegador do admin).
+// Devolve { precisao, iguais } — iguais = % de lances iguais ao melhor lance do computador.
+async function precisaoDoJogador(historico, cor, progresso) {
+  const g = new Chess();
+  const posicoes = [g.fen()];
+  const lances = [];
+  for (const san of historico) {
+    const m = g.move(san);
+    lances.push(m);
+    posicoes.push(g.fen());
+  }
+  const aval = [];
+  const melhores = [];
+  const avaliar = async (i) => {
+    if (aval[i] !== undefined) return;
+    const p = new Chess(posicoes[i]);
+    if (p.isCheckmate()) { aval[i] = p.turn() === 'w' ? -10000 : 10000; return; }
+    if (p.isDraw() || p.isStalemate()) { aval[i] = 0; return; }
+    const r = await perguntarStockfish(posicoes[i], { skill: 20, depth: 10, tempo: 450 });
+    if (!r) throw new Error('Não consegui carregar o Stockfish.');
+    let v = 0;
+    if (r.aval) v = r.aval.tipo === 'mate' ? (r.aval.valor > 0 ? 10000 - r.aval.valor : -10000 - r.aval.valor) : r.aval.valor;
+    aval[i] = p.turn() === 'w' ? v : -v;
+    melhores[i] = r.lance;
+  };
+  const limitar = (x) => Math.max(-1500, Math.min(1500, x));
+  let perda = 0;
+  let n = 0;
+  let iguais = 0;
+  // Pula a abertura (6 primeiros lances de cada um): todo mundo joga parecido nela
+  const meus = lances.map((m, i) => [m, i]).filter(([m, i]) => m.color === cor && i >= 12);
+  for (const [k, [m, i]] of meus.entries()) {
+    progresso?.(k + 1, meus.length);
+    await avaliar(i);
+    await avaliar(i + 1);
+    const sinal = cor === 'w' ? 1 : -1;
+    perda += Math.min(1000, Math.max(0, (limitar(aval[i]) - limitar(aval[i + 1])) * sinal));
+    n++;
+    if (melhores[i] && melhores[i].from === m.from && melhores[i].to === m.to) iguais++;
+  }
+  return { precisao: n ? Math.max(0, Math.round(100 * Math.exp(-perda / n / 120))) : null, iguais: n ? Math.round((100 * iguais) / n) : null, lances: n };
+}
+
+async function mostrarSuspeitos(el) {
+  const lista = await api('/admin/suspeitos');
+  el.innerHTML = '';
+  el.appendChild(Object.assign(document.createElement('p'), {
+    className: 'nota',
+    textContent: '🕵️ Jogadores com sinais de alerta (muitas vitórias, subida de ELO muito rápida ou denúncias de trapaça). ' +
+      'Clique em 🔬 Analisar: o Stockfish confere as últimas partidas. Precisão acima de 90% com mais de 60% de lances iguais ao do computador, em várias partidas, é muito suspeito. ' +
+      'Não bloqueie só pelos números: jogadores fortes também jogam bem!',
+  }));
+  if (!lista.length) {
+    el.appendChild(Object.assign(document.createElement('p'), { textContent: '✅ Nenhum jogador suspeito no momento.' }));
+    return;
+  }
+  for (const s of lista) {
+    const card = document.createElement('div');
+    card.className = 'suspeito';
+    const res = Object.assign(document.createElement('div'), { className: 'nota' });
+    const analisar = botaoAdmin('🔬 Analisar', async () => {
+      analisar.disabled = true;
+      const resultados = [];
+      try {
+        for (const [k, p] of s.partidas.entries()) {
+          const partida = await api('/partida/' + p.id);
+          const hist = partida.historico || partida.lances || [];
+          const r = await precisaoDoJogador(Array.isArray(hist) ? hist : String(hist).split(' '), p.de_brancas ? 'w' : 'b',
+            (i, n) => { res.textContent = `Analisando partida ${k + 1} de ${s.partidas.length}: lance ${i} de ${n}... ⏳`; });
+          if (r.precisao != null) resultados.push(r);
+        }
+      } catch (err) {
+        res.textContent = err.message;
+        analisar.disabled = false;
+        return;
+      }
+      if (!resultados.length) { res.textContent = 'Sem partidas longas para analisar.'; return; }
+      const media = (k) => Math.round(resultados.reduce((s2, r) => s2 + r[k], 0) / resultados.length);
+      const alerta = media('precisao') >= 90 && media('iguais') >= 60;
+      res.textContent = `${alerta ? '🚨 MUITO SUSPEITO' : '🙂 Parece normal'} · precisão média ${media('precisao')}% · lances iguais ao computador ${media('iguais')}% ` +
+        `(${resultados.map((r) => `${r.precisao}%/${r.iguais}%`).join(', ')})`;
+      res.className = alerta ? 'erro' : 'nota';
+    }, 'destaque');
+    card.append(
+      Object.assign(document.createElement('b'), { textContent: `${s.nome} · ${eloTexto(s.elo)} ELO` }),
+      Object.assign(document.createElement('small'), { textContent: ' — ' + s.razoes.join(' · ') }),
+      res
+    );
+    const botoes = document.createElement('div');
+    botoes.className = 'linha';
+    if (s.partidas.length) botoes.appendChild(analisar);
+    else botoes.appendChild(Object.assign(document.createElement('small'), { className: 'nota', textContent: 'Sem partidas salvas para analisar.' }));
+    botoes.append(
+      botaoAdmin('⛔ Bloquear conta', () => acaoAdmin('/admin/bloquear', { id: s.id, bloquear: true }, `Bloquear a conta de ${s.nome}?`), 'perigo'),
+      botaoAdmin('✅ Conferido, está ok', () => acaoAdmin('/admin/suspeitos/ok', { id: s.id }))
+    );
+    card.appendChild(botoes);
+    el.appendChild(card);
+  }
+}
 
 /* ============================================================
    📨 PARTIDAS POR CORRESPONDÊNCIA (1 dia por lance)
@@ -4600,6 +4880,15 @@ $('ed-analisar').onclick = async () => {
 ============================================================ */
 aplicarTema(guardar.ler('xadrez-tema', 'madeira'));
 atualizarBotaoSom();
+
+// 🌐 Idioma: o escolhido, ou o do navegador na primeira visita
+const idiomaSalvo = guardar.ler('xadrez-idioma', null) || (/^en/i.test(navigator.language) ? 'en' : /^es/i.test(navigator.language) ? 'es' : 'pt');
+$('idioma').value = idiomaSalvo;
+$('idioma').onchange = () => {
+  guardar.salvar('xadrez-idioma', $('idioma').value);
+  location.reload(); // recarrega já no idioma novo
+};
+iniciarIdioma(idiomaSalvo);
 mostrar('menu');
 await carregarConta();
 await tratarLinksDeEmail();

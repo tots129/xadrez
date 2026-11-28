@@ -680,7 +680,7 @@ io.on('connection', (socket) => {
   });
 });
 
-torneios = iniciarTorneios({ io, salas, criarSala, apagarSala, avisar });
+torneios = iniciarTorneios({ io, salas, criarSala, apagarSala, avisar, presenca });
 
 const PORTA = process.env.PORT || 3000;
 try {

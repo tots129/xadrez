@@ -228,6 +228,13 @@ async function rankingDoMes(mes, limite = 20) {
 }
 
 /* ---------- Ranking e partidas online (chamado pelo servidor do jogo) ---------- */
+// Ritmo pelo relógio: 1–2 min = bullet, 3–5 = blitz, 10+ = rápida; sem relógio não tem ELO de ritmo
+export function ritmoDaPartida(minutos) {
+  const m = Number(minutos) || 0;
+  if (!m) return null;
+  return m <= 2 ? 'bullet' : m <= 5 ? 'blitz' : 'rapida';
+}
+
 export async function registrarPartida({ branco, preto, vencedor, motivo, lances, historico = [], minutos = 0 }) {
   if (!bancoAtivo()) return null;
   if (!branco.usuarioId && !preto.usuarioId) return null; // dois convidados: nada a guardar
@@ -265,6 +272,27 @@ export async function registrarPartida({ branco, preto, vencedor, motivo, lances
   };
   await q('INSERT INTO elo_historico (usuario_id, elo, delta, partida_id) VALUES ($1, $2, $3, $5), ($4, $6, $7, $5)',
     [branco.usuarioId, nb, mudanca.w.delta, preto.usuarioId, partida.id, np, mudanca.b.delta]);
+
+  // ELO do ritmo (bullet/blitz/rápida): mesma conta, mas só com partidas daquele ritmo
+  const ritmo = ritmoDaPartida(minutos);
+  if (ritmo) {
+    const col = `elo_${ritmo}`;
+    const jogos = `jogos_${ritmo}`;
+    const lr = await q(`SELECT id, ${col} AS e FROM usuarios WHERE id = ANY($1)`, [[branco.usuarioId, preto.usuarioId]]);
+    const er = Object.fromEntries(lr.map((l) => [l.id, Number(l.e)]));
+    const rb = er[branco.usuarioId];
+    const rp = er[preto.usuarioId];
+    const dB = K * (placarB - 1 / (1 + 10 ** ((rp - rb) / 400)));
+    const novoRB = Math.max(0, rb + dB);
+    const novoRP = Math.max(0, rp - dB);
+    await q(`UPDATE usuarios SET ${col} = $2, ${jogos} = ${jogos} + 1 WHERE id = $1`, [branco.usuarioId, novoRB]);
+    await q(`UPDATE usuarios SET ${col} = $2, ${jogos} = ${jogos} + 1 WHERE id = $1`, [preto.usuarioId, novoRP]);
+    mudanca.ritmo = {
+      nome: ritmo,
+      w: { elo: Math.round(novoRB), delta: Math.round(novoRB) - Math.round(rb) },
+      b: { elo: Math.round(novoRP), delta: Math.round(novoRP) - Math.round(rp) },
+    };
+  }
 
   // Conquistas
   for (const [id, u, elo, ganhou] of [[branco.usuarioId, ub, nb, placarB === 1], [preto.usuarioId, up, np, placarB === 0]]) {
@@ -599,6 +627,14 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
       const rows = await rankingDoMes(mesAtual());
       return res.json(rows.map(({ id, ...x }) => x));
     }
+    // ?ritmo=bullet|blitz|rapida → ranking só daquele ritmo
+    if (['bullet', 'blitz', 'rapida'].includes(req.query.ritmo)) {
+      const r0 = req.query.ritmo;
+      return res.json(await q(
+        `SELECT nome, avatar, round(elo_${r0})::int AS elo, jogos_${r0} AS partidas
+         FROM usuarios WHERE jogos_${r0} > 0 AND NOT bloqueado ORDER BY elo_${r0} DESC, jogos_${r0} DESC LIMIT 20`
+      ));
+    }
     const rows = await q(
       `SELECT nome, avatar, round(elo)::int AS elo, vitorias AS v, derrotas AS d, empates AS e
        FROM usuarios WHERE vitorias + derrotas + empates > 0 AND NOT bloqueado ORDER BY elo DESC LIMIT 20`
@@ -665,7 +701,9 @@ export function rotasDeContas({ presenca, avisar, painel, desconectar, desconect
   r.get('/perfil/:nome', async (req, res) => {
     const [u] = await q(
       `SELECT id, nome, avatar, round(elo)::int AS elo, vitorias, derrotas, empates, sequencia,
-              bot_vitorias, cardinality(problemas) AS problemas, criado_em, bloqueado
+              bot_vitorias, cardinality(problemas) AS problemas, criado_em, bloqueado,
+              round(elo_bullet)::int AS elo_bullet, round(elo_blitz)::int AS elo_blitz, round(elo_rapida)::int AS elo_rapida,
+              jogos_bullet, jogos_blitz, jogos_rapida
        FROM usuarios WHERE lower(nome) = lower($1)`,
       [String(req.params.nome || '').slice(0, 32)]
     );

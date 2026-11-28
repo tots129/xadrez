@@ -188,6 +188,17 @@ const ESQUEMA = [
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS descricao TEXT`,
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_min INT`,
   `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS elo_max INT`,
+  // Torneios do tipo Arena, início marcado e torneio semanal automático
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'mata'`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS duracao INT`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS comeca_em TIMESTAMPTZ`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS termina_em TIMESTAMPTZ`,
+  `ALTER TABLE torneios ADD COLUMN IF NOT EXISTS automatico BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE torneio_jogadores ADD COLUMN IF NOT EXISTS pontos INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE torneio_jogadores ADD COLUMN IF NOT EXISTS jogos INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE torneio_jogadores ADD COLUMN IF NOT EXISTS vitorias INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE torneio_jogadores ADD COLUMN IF NOT EXISTS fogo INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE torneio_jogadores ADD COLUMN IF NOT EXISTS pausado BOOLEAN NOT NULL DEFAULT false`,
   // Configurações gerais do site (ex.: o aviso que aparece para todos)
   `CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT)`,
   // Ritmo de cada partida (minutos do relógio; 0 = sem relógio) para estatísticas e ELO por ritmo
@@ -208,6 +219,13 @@ const ESQUEMA = [
     criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (usuario_id, item)
   )`,
+  // ELO separado por ritmo (bullet 1–2 min, blitz 3–5 min, rápida 10+ min) e quantas partidas em cada
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS elo_bullet REAL NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS elo_blitz REAL NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS elo_rapida REAL NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_bullet INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_blitz INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_rapida INT NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS rush_recordes (
     usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     pontos INT NOT NULL,

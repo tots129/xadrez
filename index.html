@@ -306,6 +306,9 @@
       <p>🏆 Ranking de ELO</p>
       <div class="abas" style="margin-bottom:10px">
         <button type="button" class="aba-rk ativa" data-aba="geral">Geral</button>
+        <button type="button" class="aba-rk" data-aba="bullet">⚡ Bullet</button>
+        <button type="button" class="aba-rk" data-aba="blitz">🔥 Blitz</button>
+        <button type="button" class="aba-rk" data-aba="rapida">🕐 Rápida</button>
         <button type="button" class="aba-rk" data-aba="mes">Este mês</button>
         <button type="button" class="aba-rk" data-aba="campeoes">Campeões</button>
       </div>
@@ -463,6 +466,16 @@
       </div>
       <form id="torneio-criar" class="linha torneio-criar" hidden>
         <input id="tn-nome" maxlength="60" placeholder="Nome do torneio" />
+        <select id="tn-tipo" aria-label="Tipo de torneio">
+          <option value="mata">🏆 Mata-mata</option>
+          <option value="arena">⚡ Arena</option>
+        </select>
+        <select id="tn-duracao" aria-label="Duração da arena" hidden>
+          <option value="15">dura 15 min</option>
+          <option value="30" selected>dura 30 min</option>
+          <option value="45">dura 45 min</option>
+          <option value="60">dura 1 hora</option>
+        </select>
         <select id="tn-relogio" aria-label="Relógio">
           <option value="3+2">3 min + 2s</option>
           <option value="5+0" selected>5 min</option>
@@ -482,10 +495,36 @@
         <label class="tn-campo">ELO máx.
           <input id="tn-elo-max" type="number" min="0" max="4000" step="1" placeholder="sem" title="Deixe vazio para não ter máximo" />
         </label>
+        <label class="tn-campo">⏰ Começa sozinho às
+          <input id="tn-inicio" type="datetime-local" title="Deixe vazio para você começar na mão" />
+        </label>
         <input id="tn-descricao" maxlength="300" placeholder="Descrição / regras (opcional)" class="tn-descricao" />
         <button type="submit" id="tn-enviar" class="destaque">➕ Criar torneio</button>
         <button type="button" id="tn-cancelar" hidden>Cancelar edição</button>
       </form>
+      <details id="torneio-auto" class="torneio-auto" hidden>
+        <summary>🗓️ Torneio semanal automático</summary>
+        <small class="nota">O site cria sozinho um torneio toda semana, no dia e hora abaixo (horário de Brasília). As inscrições abrem 1 hora antes e ele começa sozinho.</small>
+        <div class="linha">
+          <label class="tn-campo"><input id="ta-ativo" type="checkbox" /> Ligado</label>
+          <select id="ta-dia" aria-label="Dia da semana">
+            <option value="0">Domingo</option><option value="1">Segunda</option><option value="2">Terça</option>
+            <option value="3">Quarta</option><option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option>
+          </select>
+          <select id="ta-hora" aria-label="Hora"></select>
+          <select id="ta-tipo" aria-label="Tipo">
+            <option value="arena">⚡ Arena (30 min)</option>
+            <option value="mata">🏆 Mata-mata</option>
+          </select>
+          <select id="ta-relogio" aria-label="Relógio">
+            <option value="1+0">1 min</option>
+            <option value="3+2" selected>3 min + 2s</option>
+            <option value="5+0">5 min</option>
+            <option value="10+0">10 min</option>
+          </select>
+          <button type="button" id="ta-salvar" class="destaque">💾 Salvar</button>
+        </div>
+      </details>
       <div class="torneios-corpo">
         <div id="torneios-lista" class="torneios-lista"></div>
         <div id="torneio-detalhe" class="torneio-detalhe"></div>
@@ -522,6 +561,7 @@
         <div><b id="pp-seq"></b><small>vitórias seguidas</small></div>
         <div><b id="pp-problemas"></b><small>problemas</small></div>
       </div>
+      <div id="pp-ritmos" class="stats ritmos"></div>
       <div id="pp-acoes" class="linha" style="margin-top:10px"></div>
       <h3>📈 ELO ao longo do tempo</h3>
       <svg id="pp-grafico" class="grafico-elo" viewBox="0 0 400 120" preserveAspectRatio="none"></svg>

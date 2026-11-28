@@ -1955,6 +1955,20 @@ function conectar() {
     if (r) jogarPartidaTorneio(codigo);
   });
 
+  // ⚡ Arena: a próxima partida entra sozinha (se você não estiver no meio de outra coisa)
+  socket.on('arena-partida', ({ torneio, codigo, oponente }) => {
+    SONS.inicio();
+    vibrar([80, 60, 80]);
+    if (emAndamento() && !assistindo) {
+      avisar(`⚡ ${torneio}: sua partida contra ${oponente} está pronta! Abra 🏟️ Torneios quando puder (1 minuto).`);
+      return;
+    }
+    avisar(`⚡ ${torneio}: partida contra ${oponente}!`);
+    jogarPartidaTorneio(codigo);
+  });
+  socket.on('torneio-cancelado', ({ nome, motivo }) => avisar(`🏟️ "${nome}" foi cancelado: ${motivo}.`));
+  socket.on('torneio-comecou', ({ nome }) => avisar(`⚡ "${nome}" começou! Abra 🏟️ Torneios para entrar.`));
+
   socket.on('missao-completa', ({ nome, icone, moedas }) => {
     SONS.vitoria();
     mostrarToastMissao(`🎯 Missão completa: ${icone} ${nome}! Resgate ${moedas} 🪙 no botão 🎯`);
@@ -1990,6 +2004,11 @@ function conectar() {
       const el = $('elo-mudanca');
       const sinal = meu.delta > 0 ? '+' : meu.delta < 0 ? '−' : '±';
       el.textContent = `${sinal}${Math.abs(meu.delta)} ELO  →  ${eloTexto(meu.elo)} (${liga(meu.elo).nome})`;
+      const r = mudanca.ritmo?.[minhaCor];
+      if (r) {
+        const nomeR = { bullet: '⚡ Bullet', blitz: '🔥 Blitz', rapida: '🕐 Rápida' }[mudanca.ritmo.nome];
+        el.textContent += `  ·  ${nomeR}: ${r.delta >= 0 ? '+' : '−'}${Math.abs(r.delta)} → ${eloTexto(r.elo)}`;
+      }
       el.className = meu.delta > 0 ? 'ganhou' : meu.delta < 0 ? 'perdeu' : '';
       el.hidden = false;
       if (liga(meu.elo).min > liga(antes).min) {
@@ -2124,7 +2143,9 @@ async function carregarRanking() {
   document.querySelectorAll('.aba-rk').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === abaRanking));
   const corpo = $('ranking-lista');
   const cab = $('ranking-cabecalho');
-  const cabecalhos = {
+  const RITMOS_RK = { bullet: '⚡ Bullet (1–2 min)', blitz: '🔥 Blitz (3–5 min)', rapida: '🕐 Rápida (10+ min)' };
+  const ehRitmo = !!RITMOS_RK[abaRanking];
+  const cabecalhos = ehRitmo ? ['', 'Jogador', `ELO ${RITMOS_RK[abaRanking]}`, 'Partidas'] : {
     geral: ['', 'Jogador', 'ELO', 'Partidas'],
     mes: ['', 'Jogador', 'ELO ganho no mês', 'Partidas'],
     campeoes: ['Mês', 'Lugar', 'Jogador', 'ELO ganho'],
@@ -2138,7 +2159,8 @@ async function carregarRanking() {
   const mensagem = (t) => (corpo.innerHTML = `<tr><td colspan="4">${t}</td></tr>`);
   mensagem('Carregando...');
   try {
-    const url = abaRanking === 'campeoes' ? '/api/temporadas' : abaRanking === 'mes' ? '/api/ranking?periodo=mes' : '/api/ranking';
+    const url = abaRanking === 'campeoes' ? '/api/temporadas' : abaRanking === 'mes' ? '/api/ranking?periodo=mes'
+      : ehRitmo ? '/api/ranking?ritmo=' + abaRanking : '/api/ranking';
     const lista = await (await fetch(url)).json();
     if (!lista.length) {
       return mensagem(abaRanking === 'campeoes' ? 'Nenhum mês terminou ainda. O pódio aparece aqui no começo de cada mês.' : 'Ninguém no ranking ainda. Jogue uma partida online!');
@@ -2148,7 +2170,8 @@ async function carregarRanking() {
       const tr = document.createElement('tr');
       const medalha = (p) => ['🥇', '🥈', '🥉'][p] || `${p + 1}º`;
       const comAvatar = () => { const s = document.createElement('span'); s.append((j.avatar || '') + ' ', linkPerfil(j.nome)); return s; };
-      const celulas = abaRanking === 'geral' ? [medalha(i), comAvatar(), eloTexto(j.elo), `${j.v}V ${j.e}E ${j.d}D`]
+      const celulas = ehRitmo ? [medalha(i), comAvatar(), eloTexto(j.elo), j.partidas]
+        : abaRanking === 'geral' ? [medalha(i), comAvatar(), eloTexto(j.elo), `${j.v}V ${j.e}E ${j.d}D`]
         : abaRanking === 'mes' ? [medalha(i), linkPerfil(j.nome), `+${j.pontos}`, j.partidas]
           : [nomeMes(j.temporada), medalha(j.posicao - 1), linkPerfil(j.nome), `+${j.pontos}`];
       for (const valor of celulas) {
@@ -2255,6 +2278,17 @@ async function abrirPerfilPublico(nome) {
   $('pp-online').textContent = `${p.vitorias}/${p.empates}/${p.derrotas}`;
   $('pp-seq').textContent = p.sequencia >= 3 ? `🔥 ${p.sequencia}` : p.sequencia;
   $('pp-problemas').textContent = p.problemas;
+  // ELO de cada ritmo (só aparece o ritmo em que a pessoa já jogou)
+  const ritmos = $('pp-ritmos');
+  ritmos.innerHTML = '';
+  for (const [k, rot] of [['bullet', '⚡ Bullet'], ['blitz', '🔥 Blitz'], ['rapida', '🕐 Rápida']]) {
+    const d = document.createElement('div');
+    d.append(
+      Object.assign(document.createElement('b'), { textContent: p['jogos_' + k] ? eloTexto(p['elo_' + k]) : '—' }),
+      Object.assign(document.createElement('small'), { textContent: `${rot} · ${p['jogos_' + k] || 0} partidas` })
+    );
+    ritmos.appendChild(d);
+  }
 
   // Títulos de temporada (pódio de meses passados)
   const tit = $('pp-titulos');
@@ -3461,6 +3495,8 @@ function jogarPartidaTorneio(codigo) {
 async function carregarTorneios(abrirId) {
   const lista = $('torneios-lista');
   $('torneio-criar').hidden = !conta?.admin;
+  $('torneio-auto').hidden = !conta?.admin;
+  if (conta?.admin) carregarTorneioAuto();
   try {
     const ts = await api('/torneios');
     lista.innerHTML = '';
@@ -3470,9 +3506,9 @@ async function carregarTorneios(abrirId) {
       const b = document.createElement('button');
       b.className = 'torneio-item' + (t.id === abrirId ? ' ativo' : '');
       const n = document.createElement('b');
-      n.textContent = t.nome + (t.inscrito ? ' ✅' : '');
+      n.textContent = (t.tipo === 'arena' && !t.nome.startsWith('⚡') ? '⚡ ' : '') + t.nome + (t.inscrito ? ' ✅' : '');
       const s = document.createElement('small');
-      s.textContent = `${EST[t.estado]} · ${t.inscritos}/${t.maximo} · ⏱ ${t.minutos}${t.incremento ? '+' + t.incremento : ''} min` + (textoRequisitos(t) ? ` · 📋 ${textoRequisitos(t)}` : '') + (t.vencedor_nome ? ` · 🏆 ${t.vencedor_nome}` : '');
+      s.textContent = `${EST[t.estado]} · ${t.inscritos}/${t.maximo} · ⏱ ${t.minutos}${t.incremento ? '+' + t.incremento : ''} min` + (textoRequisitos(t) ? ` · 📋 ${textoRequisitos(t)}` : '') + (t.estado === 'inscricoes' && t.comeca_em ? ` · ⏰ ${quandoTexto(t.comeca_em)}` : '') + (t.vencedor_nome ? ` · 🏆 ${t.vencedor_nome}` : '');
       b.append(n, s);
       b.onclick = () => carregarTorneios(t.id);
       lista.appendChild(b);
@@ -3507,9 +3543,14 @@ async function mostrarTorneio(id) {
   h.textContent = `🏟️ ${t.nome}`;
   const info = document.createElement('p');
   info.className = 'nota';
-  info.textContent = `Mata-mata · ⏱ ${t.minutos} min${t.incremento ? ` + ${t.incremento}s` : ''} · até ${t.maximo} jogadores · ` +
-    'empate: quem jogou de pretas avança · quem não aparecer em 3 minutos perde por W.O.';
+  const ritmoTxt = `⏱ ${t.minutos} min${t.incremento ? ` + ${t.incremento}s` : ''} · até ${t.maximo} jogadores`;
+  info.textContent = t.tipo === 'arena'
+    ? `⚡ Arena de ${t.duracao || 30} min · ${ritmoTxt} · vitória = 2 pontos, empate = 1 · depois de 2 vitórias seguidas 🔥 tudo vale o dobro · quem termina uma partida já entra na próxima`
+    : `Mata-mata · ${ritmoTxt} · empate: quem jogou de pretas avança · quem não aparecer em 3 minutos perde por W.O.`;
   el.append(h, info);
+  if (t.estado === 'inscricoes' && t.comeca_em) {
+    el.appendChild(Object.assign(document.createElement('p'), { className: 'torneio-req', textContent: `⏰ Começa sozinho ${quandoTexto(t.comeca_em)}. Esteja online na hora!` }));
+  }
   const req = textoRequisitos(t);
   if (req) {
     const p = document.createElement('p');
@@ -3524,7 +3565,7 @@ async function mostrarTorneio(id) {
     el.appendChild(p);
   }
   // Pódio: 1º = vencedor da final, 2º = quem perdeu a final, 3º = vencedor da disputa de 3º lugar
-  if (t.partidas.length) {
+  if (t.partidas.length && t.tipo !== 'arena') {
     const tot = Math.round(Math.log2(t.partidas.filter((p) => p.rodada === 1).length * 2));
     const fin = t.partidas.find((p) => p.rodada === tot && p.posicao === 0);
     const ter = tot >= 2 && t.partidas.find((p) => p.rodada === tot && p.posicao === 1);
@@ -3567,6 +3608,12 @@ async function mostrarTorneio(id) {
     else if (t.jogadores.length < t.maximo) acoes.appendChild(botaoAdmin('✍️ Inscrever-me', acao('entrar'), 'destaque'));
     if (t.admin) acoes.appendChild(botaoAdmin('▶ Começar torneio', acao('comecar', `Começar "${t.nome}" com ${t.jogadores.length} jogadores? As inscrições fecham.`), 'destaque'));
   }
+  const arenaAberta = t.tipo === 'arena' && t.estado === 'andamento' && new Date(t.termina_em) > new Date(t.agora);
+  if (arenaAberta && conta) {
+    const eu = t.jogadores.find((j) => j.usuario_id === t.euId);
+    if (eu) acoes.appendChild(botaoAdmin(eu.pausado ? '▶ Voltar a jogar' : '⏸ Pausar', acao('pausar'), eu.pausado ? 'destaque' : ''));
+    else if (eloServe(t) && t.jogadores.length < t.maximo) acoes.appendChild(botaoAdmin('⚡ Entrar na arena', acao('entrar'), 'destaque'));
+  }
   if (t.admin) acoes.appendChild(botaoAdmin('✏️ Editar', () => editarTorneio(t)));
   if (t.admin && t.estado !== 'terminado') acoes.appendChild(botaoAdmin('Cancelar torneio', acao('cancelar', `Cancelar "${t.nome}"? Isso apaga o torneio.`), 'perigo'));
   el.appendChild(acoes);
@@ -3581,6 +3628,7 @@ async function mostrarTorneio(id) {
     el.append(h2, ul);
     return;
   }
+  if (t.tipo === 'arena') return mostrarArena(el, t);
 
   // Chaveamento: uma coluna por rodada
   const rodadas = Math.max(...t.partidas.map((p) => p.rodada));
@@ -3638,6 +3686,101 @@ async function mostrarTorneio(id) {
   el.appendChild(chave);
 }
 
+// "sábado, 05/12 às 20:00"
+function quandoTexto(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ' às ' +
+    d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+/* ---------- ⚡ Arena: classificação, relógio e partidas ---------- */
+let relogioArena = null;
+function mostrarArena(el, t) {
+  clearInterval(relogioArena);
+  const topo = document.createElement('div');
+  topo.className = 'arena-topo';
+  const rel = document.createElement('span');
+  rel.className = 'arena-relogio';
+  topo.appendChild(rel);
+  // Relógio da arena (diferença entre o relógio do servidor e o deste aparelho é compensada)
+  const desvio = new Date(t.agora).getTime() - Date.now();
+  const fim = new Date(t.termina_em).getTime();
+  const tic = () => {
+    const resta = Math.max(0, fim - (Date.now() + desvio));
+    if (t.estado === 'terminado') rel.textContent = '🏁 Arena encerrada';
+    else if (resta <= 0) rel.textContent = '⏱ Tempo esgotado: terminando as últimas partidas...';
+    else rel.textContent = `⏱ ${Math.floor(resta / 60000)}:${String(Math.floor(resta / 1000) % 60).padStart(2, '0')}`;
+    if (resta <= 0) clearInterval(relogioArena);
+  };
+  tic();
+  if (t.estado === 'andamento') relogioArena = setInterval(() => (document.body.contains(rel) ? tic() : clearInterval(relogioArena)), 1000);
+  if (t.vencedor_nome) topo.appendChild(Object.assign(document.createElement('span'), { className: 'campeao', textContent: `🏆 ${t.vencedor_nome}` }));
+  el.appendChild(topo);
+
+  // Classificação
+  const tab = document.createElement('table');
+  tab.className = 'arena-tabela';
+  tab.innerHTML = '<thead><tr><th>#</th><th>Jogador</th><th>Pontos</th><th>Partidas</th></tr></thead>';
+  const corpo = document.createElement('tbody');
+  t.jogadores.forEach((j, i) => {
+    const tr = document.createElement('tr');
+    if (j.usuario_id === t.euId) tr.className = 'eu';
+    const nome = document.createElement('td');
+    nome.append(linkPerfil(j.nome), j.fogo >= 2 ? ' 🔥' : '', j.pausado && t.estado === 'andamento' ? ' ⏸' : '');
+    tr.append(
+      Object.assign(document.createElement('td'), { textContent: ['🥇', '🥈', '🥉'][i] || i + 1 }),
+      nome,
+      Object.assign(document.createElement('td'), { className: 'pts', textContent: j.pontos }),
+      Object.assign(document.createElement('td'), { textContent: `${j.jogos} (${j.vitorias}V)` })
+    );
+    corpo.appendChild(tr);
+  });
+  tab.appendChild(corpo);
+  el.appendChild(tab);
+
+  // Partidas (as que estão acontecendo primeiro)
+  const jogos = document.createElement('div');
+  jogos.className = 'arena-jogos';
+  const lista = [...t.partidas].sort((a, b) => (a.estado === 'jogando' ? -1 : 0) - (b.estado === 'jogando' ? -1 : 0)).slice(0, 15);
+  if (lista.length) jogos.appendChild(Object.assign(document.createElement('h3'), { textContent: '♟️ Partidas' }));
+  for (const p of lista) {
+    const d = document.createElement('div');
+    d.className = 'arena-jogo';
+    const res = p.estado === 'jogando' ? '🟡 jogando' : p.vencedor_nome ? `🏆 ${p.vencedor_nome}` : `🤝 ${MOTIVOS[p.motivo] || p.motivo || 'empate'}`;
+    d.append(Object.assign(document.createElement('span'), { textContent: `${p.branco_nome} × ${p.preto_nome} · ${res}` }));
+    if (p.estado === 'jogando' && p.sala) {
+      const souJogador = t.euId && (p.branco_id === t.euId || p.preto_id === t.euId);
+      d.appendChild(souJogador ? botaoAdmin('▶ Jogar', () => jogarPartidaTorneio(p.sala), 'destaque') : botaoAdmin('👁 Assistir', () => assistirPartida(p.sala)));
+    }
+    jogos.appendChild(d);
+  }
+  el.appendChild(jogos);
+}
+
+/* ---------- 🗓️ Torneio semanal automático (admin) ---------- */
+async function carregarTorneioAuto() {
+  if (!$('ta-hora').options.length) for (let h = 0; h < 24; h++) $('ta-hora').add(new Option(`${String(h).padStart(2, '0')}:00`, String(h)));
+  try {
+    const a = await api('/torneios/automatico');
+    $('ta-ativo').checked = !!a.ativo;
+    $('ta-dia').value = String(a.dia);
+    $('ta-hora').value = String(a.hora);
+    $('ta-tipo').value = a.tipo;
+    const rel = `${a.minutos}+${a.incremento}`;
+    if ([...$('ta-relogio').options].some((o) => o.value === rel)) $('ta-relogio').value = rel;
+  } catch { /* sem permissão */ }
+}
+$('ta-salvar').onclick = async () => {
+  const [minutos, incremento] = $('ta-relogio').value.split('+').map(Number);
+  try {
+    const r = await api('/torneios/automatico', {
+      ativo: $('ta-ativo').checked, dia: Number($('ta-dia').value), hora: Number($('ta-hora').value),
+      tipo: $('ta-tipo').value, minutos, incremento, duracao: 30, maximo: 32,
+    });
+    avisar(r.texto);
+  } catch (err) { avisar(err.message); }
+};
+
 $('btn-torneios').onclick = () => {
   $('torneios').hidden = false;
   carregarTorneios(torneioAberto);
@@ -3645,12 +3788,22 @@ $('btn-torneios').onclick = () => {
 $('torneios-fechar').onclick = () => ($('torneios').hidden = true);
 // O mesmo formulário serve para criar e para ✏️ editar
 let torneioEditando = null;
+const CAMPOS_TRAVADOS = ['tn-relogio', 'tn-maximo', 'tn-elo-min', 'tn-elo-max', 'tn-tipo', 'tn-duracao', 'tn-inicio'];
+// Data para o campo datetime-local (no horário deste aparelho)
+function paraDataLocal(iso) {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+$('tn-tipo').onchange = () => ($('tn-duracao').hidden = $('tn-tipo').value !== 'arena');
 function limparFormTorneio() {
   torneioEditando = null;
-  for (const id of ['tn-nome', 'tn-elo-min', 'tn-elo-max', 'tn-descricao']) $(id).value = '';
+  for (const id of ['tn-nome', 'tn-elo-min', 'tn-elo-max', 'tn-descricao', 'tn-inicio']) $(id).value = '';
   $('tn-relogio').value = '5+0';
   $('tn-maximo').value = '8';
-  for (const id of ['tn-relogio', 'tn-maximo', 'tn-elo-min', 'tn-elo-max']) $(id).disabled = false;
+  $('tn-tipo').value = 'mata';
+  $('tn-duracao').value = '30';
+  $('tn-duracao').hidden = true;
+  for (const id of CAMPOS_TRAVADOS) $(id).disabled = false;
   $('tn-enviar').textContent = '➕ Criar torneio';
   $('tn-cancelar').hidden = true;
   $('torneio-criar').classList.remove('editando');
@@ -3665,9 +3818,13 @@ function editarTorneio(t) {
   $('tn-maximo').value = String(t.maximo);
   $('tn-elo-min').value = t.elo_min ?? '';
   $('tn-elo-max').value = t.elo_max ?? '';
+  $('tn-tipo').value = t.tipo || 'mata';
+  $('tn-duracao').value = String(t.duracao || 30);
+  $('tn-duracao').hidden = $('tn-tipo').value !== 'arena';
+  $('tn-inicio').value = t.comeca_em ? paraDataLocal(t.comeca_em) : '';
   // Depois que começa, só dá para mudar nome e descrição
   const travado = t.estado !== 'inscricoes';
-  for (const id of ['tn-relogio', 'tn-maximo', 'tn-elo-min', 'tn-elo-max']) $(id).disabled = travado;
+  for (const id of CAMPOS_TRAVADOS) $(id).disabled = travado;
   $('tn-enviar').textContent = '💾 Salvar alterações';
   $('tn-cancelar').hidden = false;
   $('torneio-criar').classList.add('editando');
@@ -3681,6 +3838,8 @@ $('torneio-criar').onsubmit = async (e) => {
   const dados = {
     nome: $('tn-nome').value.trim(), descricao: $('tn-descricao').value.trim(), minutos, incremento,
     maximo: Number($('tn-maximo').value), eloMin: $('tn-elo-min').value, eloMax: $('tn-elo-max').value,
+    tipo: $('tn-tipo').value, duracao: Number($('tn-duracao').value),
+    comecaEm: $('tn-inicio').value ? new Date($('tn-inicio').value).toISOString() : null,
   };
   try {
     const id = torneioEditando;

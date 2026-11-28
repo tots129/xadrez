@@ -418,7 +418,7 @@ button.conta-btn { padding: 6px 12px; font-size: 14px; font-weight: 600; max-wid
 .login-caixa { width: min(92vw, 360px); display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .login-caixa label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--suave); }
 .login-caixa input { color: var(--texto); }
-.abas { display: flex; gap: 6px; }
+.abas { display: flex; flex-wrap: wrap; gap: 6px; }
 .aba { flex: 1; background: transparent; }
 .aba.ativa { background: var(--card2); border-color: var(--verde); font-weight: 700; }
 .erro { margin: 0 !important; font-size: 14px !important; font-weight: 400 !important; color: #ff8a8a; }
@@ -803,3 +803,20 @@ body[data-pecas='fogo'] .peca.preta { filter: drop-shadow(0 0 5px rgba(255, 110,
 body[data-pecas='fogo'] .peca.branca { filter: drop-shadow(0 0 5px rgba(120, 210, 255, 0.9)); }
 body[data-pecas='fantasma'] .branca { --p-fill: rgba(255, 255, 255, 0.55); --p-borda: rgba(30, 30, 40, 0.7); --p-det: rgba(30, 30, 40, 0.7); }
 body[data-pecas='fantasma'] .preta  { --p-fill: rgba(40, 40, 60, 0.5); --p-borda: rgba(0, 0, 0, 0.75); --p-det: rgba(255, 255, 255, 0.8); }
+
+.stats.ritmos { margin-top: 8px; }
+
+/* ---------- ⚡ Arena e torneio automático ---------- */
+.torneio-auto { margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--bg2); text-align: left; }
+.torneio-auto summary { cursor: pointer; font-weight: 700; }
+.torneio-auto .linha { flex-wrap: wrap; margin-top: 6px; }
+.arena-topo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 8px 0; }
+.arena-relogio { font-size: 22px; font-weight: 800; color: #ffd76a; }
+.arena-tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.arena-tabela th, .arena-tabela td { padding: 5px 6px; border-bottom: 1px solid var(--borda); text-align: left; }
+.arena-tabela tr.eu td { background: rgba(95, 179, 90, 0.15); }
+.arena-tabela .pts { font-weight: 800; }
+.arena-jogos { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.arena-jogo { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card2); font-size: 13px; }
+
+.torneio-auto input[type='checkbox'] { width: auto; margin: 0; }

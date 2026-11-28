@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -12,6 +12,8 @@ import {
 import { iniciarTorneios } from './torneios.js';
 import { filtrarTexto } from './filtro.js';
 import { rotasExtras } from './extras.js';
+import { rotasCorrespondencia } from './correspondencia.js';
+import { VARIANTES, ehVariante, fenInicialDa, aplicarLance } from './variantes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -33,7 +35,7 @@ app.use((req, res, next) => {
 const ESPERA_RECONEXAO_MS = 60_000;
 
 // Só estes arquivos ficam públicos (o server.js, db.js e contas.js, por exemplo, não).
-const ARQUIVOS_PUBLICOS = ['index.html', 'style.css', 'app.js', 'problemas.js', 'aulas.js', 'aberturas.js',
+const ARQUIVOS_PUBLICOS = ['index.html', 'style.css', 'app.js', 'problemas.js', 'aulas.js', 'aberturas.js', 'variantes.js',
   'manifest.json', 'sw.js', 'icone-192.png', 'icone-512.png', 'icone-mascara-512.png'];
 
 /* ============================================================
@@ -101,6 +103,7 @@ app.get('/api/ao-vivo', (req, res) => {
 let torneios = null;
 app.use('/api/torneios', (req, res, next) => (torneios ? torneios.rotas(req, res, next) : res.status(503).json({ erro: 'Iniciando...' })));
 
+app.use('/api/corresp', rotasCorrespondencia({ avisar }).rotas);
 app.use('/api', rotasExtras({ io }));
 app.use('/api', rotasDeContas({ presenca, avisar, painel, desconectar, desconectarIp }));
 app.get('/:arquivo', (req, res, next) => {
@@ -114,6 +117,7 @@ app.get('/:arquivo', (req, res, next) => {
 function registrarNoRanking(sala, codigo, vencedor, motivo) {
   const { w, b } = sala.jogadores;
   if (!w || !b) return;
+  if (ehVariante(sala.variante)) return; // variantes são só por diversão: não valem ELO
   registrarPartida({
     branco: { usuarioId: w.usuarioId, nome: w.nome },
     preto: { usuarioId: b.usuarioId, nome: b.nome },
@@ -162,11 +166,16 @@ function relogioValido(minutos, incremento) {
   return { min, inc };
 }
 
-function criarSala(minutos, incremento) {
+function criarSala(minutos, incremento, variante = 'normal') {
   const { min, inc } = relogioValido(minutos, incremento);
   const codigo = gerarCodigo();
+  const tipo = VARIANTES[variante] ? variante : 'normal';
+  const fenInicial = fenInicialDa(tipo);
   const sala = {
-    chess: new Chess(),
+    variante: tipo,
+    fenInicial,
+    estadoVar: { xeques: { w: 0, b: 0 } },
+    chess: new Chess(fenInicial),
     jogadores: { w: null, b: null },
     iniciada: false,
     encerrada: false,
@@ -222,6 +231,8 @@ function estadoEspectador(sala, codigo) {
     encerrada: sala.encerrada,
     resultado: sala.resultado,
     torneio: sala.torneio?.nome || null,
+    variante: sala.variante,
+    fenInicial: sala.fenInicial,
   };
 }
 function contarEspectadores(codigo) {
@@ -244,6 +255,8 @@ function enviarSala(sala, codigo, cor) {
     base: sala.base,
     incremento: sala.incremento,
     torneio: sala.torneio ? { nome: sala.torneio.nome, rodada: sala.torneio.rodada } : null,
+    variante: sala.variante,
+    fenInicial: sala.fenInicial,
   });
 }
 
@@ -285,7 +298,9 @@ function resultadoDoTabuleiro(chess) {
 }
 
 function comecarPartida(sala, codigo) {
-  sala.chess = new Chess();
+  if (sala.variante === '960' && sala.chess.history().length) sala.fenInicial = fenInicialDa('960'); // revanche: posição nova
+  sala.chess = new Chess(sala.fenInicial);
+  sala.estadoVar = { xeques: { w: 0, b: 0 } };
   sala.iniciada = true;
   sala.encerrada = false;
   sala.resultado = null;
@@ -384,10 +399,10 @@ io.on('connection', (socket) => {
     socket.emit('convite-enviado');
   });
 
-  socket.on('criar-sala', ({ nome, id, sessao, minutos, incremento } = {}) => {
+  socket.on('criar-sala', ({ nome, id, sessao, minutos, incremento, variante } = {}) => {
     if (socket.data.sala) jogadorSaiu(socket, true);
     tirarDaFila(socket.id);
-    const { codigo, sala } = criarSala(minutos, incremento);
+    const { codigo, sala } = criarSala(minutos, incremento, String(variante || 'normal'));
     const cor = Math.random() < 0.5 ? 'w' : 'b';
     sala.jogadores[cor] = novoJogador(id, sessao, nome);
     socket.join(codigo);
@@ -488,6 +503,7 @@ io.on('connection', (socket) => {
     const cor = socket.data.cor;
 
     let jogada = null;
+    let fimVariante = null;
     if (sala.chess.turn() === cor) {
       // Conferir o relógio antes de aceitar o lance
       if (sala.base) {
@@ -497,11 +513,9 @@ io.on('connection', (socket) => {
           return finalizar(sala, codigo, { vencedor: outra(cor), motivo: 'tempo' });
         }
       }
-      try {
-        jogada = sala.chess.move({ from, to, promotion });
-      } catch {
-        jogada = null;
-      }
+      const r = aplicarLance(sala.chess, { from, to, promotion }, sala.variante, sala.estadoVar);
+      jogada = r?.lance || null;
+      if (r?.fim) fimVariante = r.fim;
       if (jogada && sala.base) {
         sala.tempo[cor] -= Date.now() - sala.turnoInicio;
         sala.tempo[cor] += sala.incremento;
@@ -516,7 +530,8 @@ io.on('connection', (socket) => {
       relogio: relogioAgora(sala),
     });
 
-    if (jogada && sala.chess.isGameOver()) finalizar(sala, codigo, resultadoDoTabuleiro(sala.chess));
+    if (fimVariante) finalizar(sala, codigo, fimVariante);
+    else if (jogada && sala.chess.isGameOver()) finalizar(sala, codigo, resultadoDoTabuleiro(sala.chess));
     else agendarTempo(sala, codigo);
   });
 

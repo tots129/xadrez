@@ -820,3 +820,5 @@ body[data-pecas='fantasma'] .preta  { --p-fill: rgba(40, 40, 60, 0.5); --p-borda
 .arena-jogo { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card2); font-size: 13px; }
 
 .torneio-auto input[type='checkbox'] { width: auto; margin: 0; }
+
+.variante-desc { flex-basis: 100%; text-align: center; }

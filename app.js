@@ -2,6 +2,7 @@
 import { PROBLEMAS } from './problemas.js';
 import { AULAS } from './aulas.js';
 import { ABERTURAS } from './aberturas.js';
+import { VARIANTES, MOTIVOS_VARIANTE, ehVariante, fenInicialDa, lancesLegais, aplicarLance, reconstruir, lanceQueGanha } from './variantes.js';
 
 /* ============================================================
    CONFIGURAÇÕES (mude aqui se quiser)
@@ -495,8 +496,20 @@ $('fila-cancelar').onclick = () => sairDaFila(true);
 $('btn-criar').onclick = () => {
   const [minutos, incremento] = $('relogio-online').value.split('+').map(Number);
   salaAtual = null;
-  conectar().emit('criar-sala', { nome: meuNome(), id: meuId, sessao: minhaSessao, minutos, incremento });
+  conectar().emit('criar-sala', { nome: meuNome(), id: meuId, sessao: minhaSessao, minutos, incremento, variante: $('variante-online').value });
 };
+
+// Explicação da variante escolhida (embaixo do botão)
+document.querySelectorAll('.variante-sel').forEach((sel) => {
+  const desc = sel.closest('.opcoes').querySelector('.variante-desc');
+  const mostrar = () => {
+    const v = VARIANTES[sel.value];
+    desc.textContent = v.desc ? `${v.icone} ${v.desc}${sel.id === 'variante-online' ? ' (não vale ELO)' : ''}` : '';
+    if (sel.id === 'variante-online') $('btn-rapida').disabled = sel.value !== 'normal'; // partida rápida é só no normal
+  };
+  sel.onchange = mostrar;
+  mostrar();
+});
 $('btn-entrar').onclick = () => {
   const codigo = $('codigo').value.trim().toUpperCase();
   if (codigo) entrarNaSala(codigo);
@@ -505,8 +518,9 @@ $('codigo').onkeydown = (e) => { if (e.key === 'Enter') $('btn-entrar').click();
 
 $('btn-novo').onclick = () => {
   // Partida do editor recomeça da mesma posição (e com a mesma cor)
-  if (modo === 'bot') iniciarBot(fenInicial, fenInicial ? minhaCor : null);
-  else if (modo === 'local') iniciarLocal(fenInicial);
+  const doEditor = fenInicial && variante === 'normal';
+  if (modo === 'bot') iniciarBot(doEditor ? fenInicial : null, doEditor ? minhaCor : null);
+  else if (modo === 'local') iniciarLocal(doEditor ? fenInicial : null);
   else if (modo === 'problema') iniciarProblema(problemaAtual);
   else if (modo === 'abertura') iniciarAbertura();
 };
@@ -522,9 +536,14 @@ function atualizarBotaoAuto() {
 }
 $('btn-menu').onclick = voltarAoMenu;
 $('btn-desistir').onclick = async () => {
-  if (!ativo || jogo.isGameOver()) return;
+  const podeCorresp = modo === 'corresp' && corresp?.estado === 'andamento'; // na correspondência dá para desistir na vez do outro
+  if ((!ativo && !podeCorresp) || jogo.isGameOver()) return;
   const r = await perguntar('Tem certeza que quer desistir?', 'Desistir', 'Continuar jogando');
-  if (!r || !ativo) return;
+  if (!r || (!ativo && !podeCorresp)) return;
+  if (modo === 'corresp') {
+    try { avisar((await api(`/corresp/${corresp.id}/desistir`, {})).texto); } catch (err) { avisar(err.message); }
+    return abrirCorresp(corresp.id);
+  }
   if (modo === 'online') socket.emit('desistir');
   else if (modo === 'bot') terminar(`Você desistiu. ${nomeDaCor(oposta(minhaCor))} venceram.`, oposta(minhaCor));
 };
@@ -562,6 +581,7 @@ $('btn-copiar').onclick = async () => {
 function voltarAoMenu() {
   fecharDialogo();
   pararRush();
+  corresp = null;
   treino = null;
   assistindo = null;
   salaDeTorneio = null;
@@ -620,18 +640,24 @@ function iniciarRelogio(valor) {
 /* ============================================================
    INICIAR PARTIDAS
 ============================================================ */
-// Posição de onde a partida começou (null = posição normal). Vem do ✏️ Editor.
+// Posição de onde a partida começou (null = posição normal). Vem do ✏️ Editor ou do Xadrez 960.
 let fenInicial = null;
+// Variante da partida atual (normal, 960, reimorro, 3xeques, atomico) e o placar de xeques (3 Xeques)
+let variante = 'normal';
+let estadoVar = { xeques: { w: 0, b: 0 } };
+const semDesfazer = () => variante === 'atomico' || variante === '3xeques'; // explosões e xeques não dá para voltar
 
 function iniciarLocal(fen = null) {
   modo = 'local';
-  fenInicial = typeof fen === 'string' ? fen : null;
+  variante = typeof fen === 'string' ? 'normal' : $('variante-local').value;
+  estadoVar = { xeques: { w: 0, b: 0 } };
+  fenInicial = typeof fen === 'string' ? fen : ehVariante(variante) && variante === '960' ? fenInicialDa('960') : null;
   jogo = fenInicial ? new Chess(fenInicial) : new Chess();
   orientacao = 'w';
   ativo = true;
   prepararTelaDeJogo();
   iniciarRelogio($('relogio-local').value);
-  $('info').textContent = 'Dois jogadores no mesmo aparelho. O tabuleiro gira a cada jogada.';
+  $('info').textContent = (ehVariante(variante) ? `${VARIANTES[variante].icone} ${VARIANTES[variante].nome} · ` : '') + 'Dois jogadores no mesmo aparelho. O tabuleiro gira a cada jogada.';
   SONS.inicio();
   renderizar();
   atualizarStatus();
@@ -646,7 +672,9 @@ function nivelPeloElo() {
 
 function iniciarBot(fen = null, corForcada = null) {
   modo = 'bot';
-  fenInicial = typeof fen === 'string' ? fen : null;
+  variante = typeof fen === 'string' ? 'normal' : $('variante-bot').value;
+  estadoVar = { xeques: { w: 0, b: 0 } };
+  fenInicial = typeof fen === 'string' ? fen : variante === '960' ? fenInicialDa('960') : null;
   minhaCor = corForcada || ($('cor-bot').value === 'aleatorio' ? (Math.random() < 0.5 ? 'w' : 'b') : $('cor-bot').value);
   const peloElo = $('nivel-bot').value === 'elo';
   nivel = peloElo ? nivelPeloElo() : Number($('nivel-bot').value);
@@ -655,7 +683,7 @@ function iniciarBot(fen = null, corForcada = null) {
   ativo = true;
   prepararTelaDeJogo();
   iniciarRelogio($('relogio-bot').value);
-  $('info').textContent = `Você joga de ${minhaCor === 'w' ? 'brancas' : 'pretas'}.` +
+  $('info').textContent = (ehVariante(variante) ? `${VARIANTES[variante].icone} ${VARIANTES[variante].nome} · ` : '') + `Você joga de ${minhaCor === 'w' ? 'brancas' : 'pretas'}.` +
     (peloElo ? (conta ? ` 🎯 Bot nível ${nivel}, escolhido pelo seu ELO (${conta.elo ?? 0}).` : ` 🎯 Bot nível ${nivel}. Entre na sua conta para o bot seguir o seu ELO.`) : '');
   SONS.inicio();
   renderizar();
@@ -666,6 +694,7 @@ function iniciarBot(fen = null, corForcada = null) {
 function iniciarProblema(i, ehRush = false) {
   if (!ehRush) pararRush();
   modo = 'problema';
+  variante = 'normal';
   problemaAtual = i;
   problemaDoDia = false;
   const p = PROBLEMAS[i];
@@ -859,6 +888,7 @@ function nomeDoJogador(cor) {
   }
   if (modo === 'problema') return cor === minhaCor ? eu : 'Defesa';
   if (modo === 'abertura') return cor === minhaCor ? eu : '📖 Livro de aberturas';
+  if (modo === 'corresp' && corresp) return `${cor === 'w' ? corresp.branco_nome : corresp.preto_nome}${cor === minhaCor ? ' (você)' : ''}`;
   return nomeDaCor(cor);
 }
 
@@ -908,7 +938,7 @@ function atualizarBotoes() {
   $('btn-novo').textContent = modo === 'problema' ? '↻ Tentar de novo' : '↻ Novo jogo';
   $('btn-proximo').hidden = modo !== 'problema';
   $('btn-rever').hidden = !(terminou && modo !== 'problema' && jogo.history().length > 0);
-  $('btn-desfazer').hidden = online || modo === 'problema';
+  $('btn-desfazer').hidden = online || modo === 'problema' || semDesfazer();
   $('btn-dica').hidden = online;
   $('btn-dica').disabled = terminou || pensando;
   $('btn-desistir').hidden = !(online || modo === 'bot');
@@ -922,6 +952,12 @@ function atualizarBotoes() {
     $('btn-desfazer').hidden = true;
     $('btn-rever').hidden = true;
     $('btn-novo').textContent = '↻ Recomeçar';
+  }
+  if (modo === 'corresp') {
+    for (const id of ['btn-novo', 'btn-desfazer', 'btn-dica', 'btn-empate']) $(id).hidden = true;
+    $('btn-desistir').hidden = corresp?.estado !== 'andamento';
+    $('btn-desistir').disabled = false;
+    $('btn-rever').hidden = !(corresp?.estado === 'terminada' && jogo.history().length);
   }
   // Puzzle Rush: sem dica, sem tentar de novo, sem pular
   if (rush) for (const id of ['btn-novo', 'btn-proximo', 'btn-dica', 'btn-rever']) $(id).hidden = true;
@@ -1092,7 +1128,7 @@ function tentarPremove() {
   const p = premove;
   premove = null;
   if (!ativo || jogo.isGameOver() || !minhaVez()) return renderizar();
-  const valido = jogo.moves({ square: p.from, verbose: true }).find((m) => m.to === p.to);
+  const valido = lancesLegais(jogo, variante, p.from).find((m) => m.to === p.to);
   if (!valido) return renderizar();
   setTimeout(() => {
     if (ativo && minhaVez() && !jogo.isGameOver()) executar(p.from, p.to, valido.promotion ? 'q' : undefined);
@@ -1123,7 +1159,7 @@ async function aoClicar(casa) {
   const peca = jogo.get(casa);
   if (peca && peca.color === jogo.turn()) {
     selecionada = casa;
-    destinos = jogo.moves({ square: casa, verbose: true });
+    destinos = lancesLegais(jogo, variante, casa);
   } else {
     selecionada = null;
     destinos = [];
@@ -1214,7 +1250,9 @@ function pedirPromocao(cor) {
 }
 
 function executar(from, to, promotion) {
-  const r = jogo.move({ from, to, promotion });
+  const res = aplicarLance(jogo, { from, to, promotion }, variante, estadoVar);
+  if (!res) return renderizar();
+  const r = res.lance;
   ultima = { from: r.from, to: r.to };
   selecionada = null;
   destinos = [];
@@ -1228,6 +1266,8 @@ function executar(from, to, promotion) {
 
   if (modo === 'problema') return conferirProblema();
   if (modo === 'abertura') return conferirAbertura();
+  if (modo === 'corresp') return enviarLanceCorresp(r);
+  if (res.fim && modo !== 'online') return fimDaVariante(res.fim);
 
   atualizarStatus();
   if (modo === 'bot' && !jogo.isGameOver()) jogarBot();
@@ -1235,7 +1275,7 @@ function executar(from, to, promotion) {
 }
 
 function desfazer() {
-  if (pensando || girando || modo === 'online' || modo === 'problema' || modo === 'abertura' || !ativo) return;
+  if (pensando || girando || modo === 'online' || modo === 'problema' || modo === 'abertura' || semDesfazer() || !ativo) return;
   if (jogo.history().length === 0) return;
   jogo.undo();
   if (modo === 'bot' && jogo.turn() !== minhaCor) jogo.undo();
@@ -1267,7 +1307,7 @@ function comemorar(vencedor) {
   ultimoVencedor = vencedor;
   const euVenci = modo === 'local' ? vencedor !== null : vencedor === minhaCor;
   // Salva o resultado contra o bot na conta
-  if (modo === 'bot' && conta && !fenInicial) { // partidas do editor não contam
+  if (modo === 'bot' && conta && !fenInicial && !ehVariante(variante)) { // partidas do editor e variantes não contam
     const resultado = vencedor === null ? 'e' : euVenci ? 'v' : 'd';
     api('/progresso/bot', { resultado, nivel }).then((r) => (conta = r.usuario)).catch(() => {});
   }
@@ -1307,7 +1347,11 @@ function atualizarStatus() {
   else if (jogo.isThreefoldRepetition()) { texto = 'Empate por repetição de posição.'; fim = true; }
   else if (jogo.isInsufficientMaterial()) { texto = 'Empate por material insuficiente.'; fim = true; }
   else if (jogo.isDraw()) { texto = 'Empate.'; fim = true; }
-  else if (modo === 'abertura' && treino) {
+  else if (modo === 'corresp' && corresp) {
+    texto = corresp.estado !== 'andamento' ? 'Partida encerrada.'
+      : jogo.turn() === minhaCor && ativo ? `Sua vez! Você tem ${prazoTexto(corresp.prazo)} para jogar.` + (jogo.inCheck() ? ' Xeque!' : '')
+        : `Vez de ${corresp.oponente}. Prazo dele(a): ${prazoTexto(corresp.prazo)}. Você será avisado. 📨`;
+  } else if (modo === 'abertura' && treino) {
     texto = minhaVez() ? `Sua vez! Qual é o próximo lance da ${treino.nome}? (${Math.ceil((treino.idx + 1) / 2)}º lance)` : '📖 O livro responde...';
   } else if (modo === 'problema') {
     texto = `${nomeDaCor(minhaCor)} jogam e dão mate em ${lancesRestantes}.`;
@@ -1321,8 +1365,10 @@ function atualizarStatus() {
     texto = `Vez das ${vez}.` + (jogo.inCheck() ? ' Xeque!' : '');
   }
 
+  if (variante === '3xeques' && !fim) texto += `  ·  Xeques: ⚪ ${estadoVar.xeques.w}/3  ⚫ ${estadoVar.xeques.b}/3`;
+
   // Fim de jogo pelo tabuleiro nos modos locais: para o relógio e comemora uma vez
-  if (fim && !fimExtra && ativo && modo !== 'online' && modo !== 'problema' && modo !== 'abertura') {
+  if (fim && !fimExtra && ativo && modo !== 'online' && modo !== 'problema' && modo !== 'abertura' && modo !== 'corresp') {
     ativo = false;
     pararRelogio();
     comemorar(jogo.isCheckmate() ? oposta(jogo.turn()) : null);
@@ -1364,6 +1410,11 @@ function mostrarDica() {
       san = r ? r.lance : escolherJogadaDoBot(copia, 3);
     }
     if (!san) return atualizarStatus();
+    // Nas variantes, a dica respeita as regras (e mostra o lance que ganha, se houver)
+    if (ehVariante(variante) && (modo === 'bot' || modo === 'local')) {
+      const mv = typeof san === 'string' ? new Chess(jogo.fen()).move(san) : san;
+      san = ajustarLanceDaVariante({ from: mv.from, to: mv.to, promotion: mv.promotion });
+    }
     const m = copia.move(san);
     dica = { from: m.from, to: m.to };
     const id = partidaId;
@@ -1635,6 +1686,29 @@ async function lanceDoBot(fen, nivelBot) {
   return g.move(san);
 }
 
+// Fim pela regra da variante (rei no centro, 3 xeques, rei explodido)
+function fimDaVariante(fim) {
+  const porque = MOTIVOS_VARIANTE[fim.motivo] || fim.motivo;
+  let texto;
+  if (modo === 'bot') texto = fim.vencedor === minhaCor ? `Você venceu: ${porque}! 🏆` : `O bot venceu: ${porque}.`;
+  else texto = `${nomeDaCor(fim.vencedor)} venceram: ${porque}! 🏆`;
+  terminar(texto, fim.vencedor);
+}
+
+// O bot joga xadrez normal (Stockfish), mas pega na hora um lance que ganha pela variante,
+// e nunca faz um lance que a variante proíbe
+function ajustarLanceDaVariante(lance) {
+  if (!ehVariante(variante) || variante === '960') return lance;
+  const ganha = lanceQueGanha(Chess, jogo, variante);
+  if (ganha && (variante !== '3xeques' || estadoVar.xeques[jogo.turn()] >= 2)) {
+    return { from: ganha.from, to: ganha.to, promotion: ganha.promotion };
+  }
+  const validos = lancesLegais(jogo, variante);
+  if (validos.some((m) => m.from === lance.from && m.to === lance.to)) return lance;
+  const m = validos[Math.floor(Math.random() * validos.length)];
+  return m ? { from: m.from, to: m.to, promotion: m.promotion } : lance;
+}
+
 function jogarBot() {
   const id = partidaId;
   const inicio = Date.now();
@@ -1650,9 +1724,18 @@ function jogarBot() {
     const resto = Math.max(0, atraso - (Date.now() - inicio));
     setTimeout(() => {
       if (id !== partidaId || !ativo || !lance) return;
-      const r = jogo.move({ from: lance.from, to: lance.to, promotion: lance.promotion });
+      const escolhido = ajustarLanceDaVariante(lance);
+      const res = aplicarLance(jogo, escolhido, variante, estadoVar);
+      if (!res) return;
+      const r = res.lance;
       ultima = { from: r.from, to: r.to };
       pensando = false;
+      if (res.fim) {
+        trocarRelogio();
+        renderizar(animacoesDoLance(r.from, r.to));
+        somDoUltimoLance();
+        return fimDaVariante(res.fim);
+      }
       selecionada = null;
       destinos = [];
       trocarRelogio();
@@ -1679,9 +1762,9 @@ function entrarNaSala(codigo) {
 
 // Monta o jogo a partir da lista de lances (assim a lista de jogadas e as regras de empate funcionam)
 function jogoDoHistorico(historico) {
-  const g = new Chess();
-  for (const san of historico) g.move(san);
-  return g;
+  const r = reconstruir(Chess, variante, fenInicial, historico);
+  estadoVar = r.estado;
+  return r.chess;
 }
 
 function relogioDoServidor(r) {
@@ -1699,6 +1782,9 @@ const TEXTOS_FIM = {
   desistencia: (v, eu) => (v === eu ? 'Seu oponente desistiu. Você venceu! 🏆' : 'Você desistiu.'),
   acordo: () => 'Empate por acordo. 🤝',
   abandono: (v, eu) => (v === eu ? 'Seu oponente abandonou a partida. Você venceu! 🏆' : 'Você abandonou a partida.'),
+  explosao: (v, eu) => (v === eu ? 'O rei adversário explodiu! Você venceu! 💥🏆' : 'Seu rei explodiu! 💥'),
+  'rei-centro': (v, eu) => (v === eu ? 'Seu rei chegou ao centro! Você venceu! ⛰️🏆' : 'O rei do oponente chegou ao centro. ⛰️'),
+  'tres-xeques': (v, eu) => (v === eu ? 'Você deu 3 xeques! Você venceu! ✅🏆' : 'Você levou 3 xeques. ✅'),
 };
 
 function conectar() {
@@ -1754,6 +1840,8 @@ function conectar() {
     }
     if (novaPartida) orientacao = s.cor;
 
+    variante = s.variante || 'normal';
+    fenInicial = ehVariante(variante) ? s.fenInicial : null;
     jogo = jogoDoHistorico(s.historico);
     ativo = s.iniciada && !s.encerrada;
     relogioDoServidor(s.relogio);
@@ -1773,7 +1861,7 @@ function conectar() {
     $('codigo-sala').textContent = s.codigo;
     const tempo = s.base ? ` · ⏱ ${s.base / 60000} min${s.incremento ? ` + ${s.incremento / 1000}s` : ''}` : '';
     $('info').textContent = (s.torneio ? `🏟️ ${s.torneio.nome} · ${s.torneio.rodada} · ` : `Sala ${s.codigo} · `) +
-      `Você joga de ${s.cor === 'w' ? 'brancas' : 'pretas'}${tempo}`;
+      `Você joga de ${s.cor === 'w' ? 'brancas' : 'pretas'}${tempo}` + (ehVariante(variante) ? ` · ${VARIANTES[variante].icone} ${VARIANTES[variante].nome} (não vale ELO)` : '');
     if (s.torneio) $('convite').hidden = true; // no torneio o oponente já foi chamado
 
     renderizar();
@@ -1911,6 +1999,8 @@ function conectar() {
       orientacao = 'w';
     }
     fimExtra = null;
+    variante = s.variante || 'normal';
+    fenInicial = ehVariante(variante) ? s.fenInicial : null;
     jogo = jogoDoHistorico(s.historico);
     ativo = s.iniciada && !s.encerrada;
     relogioDoServidor(s.relogio);
@@ -1965,6 +2055,13 @@ function conectar() {
     }
     avisar(`⚡ ${torneio}: partida contra ${oponente}!`);
     jogarPartidaTorneio(codigo);
+  });
+  // 📨 Correspondência: alguém jogou, aceitou, desafiou...
+  socket.on('corresp', ({ id, texto }) => {
+    SONS.msg();
+    avisar(texto);
+    if (modo === 'corresp' && corresp?.id === id && !$('jogo').hidden) abrirCorresp(id);
+    if (!$('perfil').hidden) carregarCorresp();
   });
   socket.on('torneio-cancelado', ({ nome, motivo }) => avisar(`🏟️ "${nome}" foi cancelado: ${motivo}.`));
   socket.on('torneio-comecou', ({ nome }) => avisar(`⚡ "${nome}" começou! Abra 🏟️ Torneios para entrar.`));
@@ -2441,13 +2538,17 @@ function desenharMini(el, fen, orient, marcas = {}) {
   }
 }
 
-function abrirReplay({ historico, brancas, pretas, resultado = '*', data = new Date(), orientacao = 'w', titulo, fen = null }) {
+function abrirReplay({ historico, brancas, pretas, resultado = '*', data = new Date(), orientacao = 'w', titulo, fen = null, variante: tipoVar = 'normal' }) {
   const g = fen ? new Chess(fen) : new Chess();
   rp.fen = fen;
+  rp.variante = tipoVar;
   rp.posicoes = [g.fen()];
   rp.lances = [];
+  const est = { xeques: { w: 0, b: 0 } };
   for (const san of historico) {
-    const m = g.move(san);
+    const res = aplicarLance(g, san, tipoVar, est);
+    if (!res) break;
+    const m = res.lance;
     rp.lances.push(m);
     rp.posicoes.push(g.fen());
   }
@@ -2457,8 +2558,10 @@ function abrirReplay({ historico, brancas, pretas, resultado = '*', data = new D
   $('replay-grafico').setAttribute('hidden', '');
   $('replay-progresso').hidden = true;
   $('replay-barra').style.visibility = 'hidden';
-  $('rp-analisar').disabled = false;
-  $('rp-analisar').textContent = '🔬 Analisar com Stockfish';
+  // O Stockfish só entende xadrez normal (o 960 sem roque também serve)
+  const analisavel = !ehVariante(tipoVar) || tipoVar === '960';
+  $('rp-analisar').disabled = !analisavel;
+  $('rp-analisar').textContent = analisavel ? '🔬 Analisar com Stockfish' : '🔬 Análise não disponível nesta variante';
   $('replay').hidden = false;
   desenharListaReplay();
   irPara(rp.indice);
@@ -2692,7 +2795,8 @@ $('btn-rever').onclick = () => {
     pretas: nome('b'),
     resultado: resultadoAtualPgn(),
     orientacao: modo === 'local' ? 'w' : minhaCor,
-    fen: modo === 'online' ? null : fenInicial,
+    fen: modo === 'online' && !ehVariante(variante) ? null : fenInicial,
+    variante,
   });
 };
 
@@ -2878,6 +2982,7 @@ async function abrirPerfil() {
   }
   $('perfil-nome').textContent = conta.nome;
   $('perfil-email').textContent = conta.email || '';
+  carregarCorresp();
   // Situação do e-mail (confirmado ou não)
   const st = $('email-status');
   st.innerHTML = '';
@@ -3013,6 +3118,12 @@ async function carregarAmigos() {
       if (a.online && !a.jogando) botoes.push(['⚔️ Desafiar', () => desafiar(a), true]);
       if (a.jogando && a.sala) botoes.push(['👁 Assistir', () => assistirPartida(a.sala)]);
       botoes.push([a.naoLidas ? `💬 ${a.naoLidas}` : '💬', () => abrirDm(a), !!a.naoLidas]);
+      botoes.push(['📨', async () => {
+        const ok = await perguntarPorCima(`Desafiar ${a.nome} para uma partida por correspondência (1 dia por lance)?`);
+        if (!ok) return;
+        try { avisar((await api('/corresp/desafiar', { nome: a.nome })).texto); } catch (err) { avisar(err.message); }
+        carregarCorresp();
+      }]);
       botoes.push(['✕', async () => {
         const ok = await perguntarPorCima(`Desfazer a amizade com ${a.nome}?`);
         if (ok) acaoAmigo('/amigos/remover', a.id);
@@ -3853,6 +3964,96 @@ $('torneio-criar').onsubmit = async (e) => {
 };
 
 /* ============================================================
+   📨 PARTIDAS POR CORRESPONDÊNCIA (1 dia por lance)
+============================================================ */
+let corresp = null; // partida aberta agora (resumo vindo do servidor)
+
+const prazoTexto = (iso) => {
+  const h = Math.max(0, (new Date(iso) - Date.now()) / 3600_000);
+  return h >= 1 ? `${Math.floor(h)}h` : `${Math.max(1, Math.round(h * 60))} min`;
+};
+
+async function carregarCorresp() {
+  const el = $('corresp-lista');
+  if (!el || !conta) return;
+  let lista;
+  try { lista = await api('/corresp'); } catch (err) { el.textContent = err.message; return; }
+  el.innerHTML = '';
+  if (!lista.length) el.innerHTML = '<p class="nota">Nenhuma partida por correspondência ainda.</p>';
+  let minhaVez = 0;
+  for (const p of lista) {
+    const d = document.createElement('div');
+    d.className = 'partida';
+    let texto;
+    const botoes = [];
+    if (p.estado === 'convite') {
+      if (p.convidadoSouEu) {
+        texto = `📩 ${p.oponente} te desafiou (você joga de ${p.minhaCor === 'w' ? 'brancas' : 'pretas'})`;
+        botoes.push(botaoAdmin('Aceitar', async () => { try { avisar((await api(`/corresp/${p.id}/aceitar`, {})).texto); } catch (err) { avisar(err.message); } carregarCorresp(); }, 'destaque'));
+        botoes.push(botaoAdmin('Recusar', async () => { try { avisar((await api(`/corresp/${p.id}/recusar`, {})).texto); } catch (err) { avisar(err.message); } carregarCorresp(); }));
+      } else {
+        texto = `⏳ Esperando ${p.oponente} aceitar`;
+        botoes.push(botaoAdmin('Cancelar', async () => { try { avisar((await api(`/corresp/${p.id}/desistir`, {})).texto); } catch (err) { avisar(err.message); } carregarCorresp(); }));
+      }
+    } else if (p.estado === 'andamento') {
+      if (p.minhaVez) minhaVez++;
+      texto = `${p.minhaVez ? '🟢 Sua vez' : '⏳ Vez dele(a)'} contra ${p.oponente} · lance ${Math.floor(p.historico.length / 2) + 1} · prazo ${prazoTexto(p.prazo)}`;
+      botoes.push(botaoAdmin(p.minhaVez ? '▶ Jogar' : '👁 Ver', () => abrirCorresp(p.id), p.minhaVez ? 'destaque' : ''));
+    } else {
+      const res = p.vencedor == null ? '🤝 Empate' : p.vencedor === p.minhaCor ? '🏆 Vitória' : '❌ Derrota';
+      texto = `${res} contra ${p.oponente} · ${MOTIVOS[p.motivo] || p.motivo}`;
+      botoes.push(botaoAdmin('👁 Ver', () => abrirCorresp(p.id)));
+    }
+    d.append(Object.assign(document.createElement('span'), { textContent: texto }), ...botoes);
+    el.appendChild(d);
+  }
+}
+
+async function abrirCorresp(id) {
+  let p;
+  try { p = await api('/corresp/' + id); } catch (err) { return avisar(err.message); }
+  document.querySelectorAll('.overlay').forEach((o) => (o.hidden = true));
+  const mesma = modo === 'corresp' && corresp?.id === p.id && !$('jogo').hidden;
+  corresp = p;
+  modo = 'corresp';
+  variante = 'normal';
+  fenInicial = null;
+  minhaCor = p.minhaCor;
+  jogo = new Chess();
+  for (const san of p.historico) jogo.move(san);
+  ativo = p.minhaVez;
+  if (!mesma) {
+    orientacao = p.minhaCor;
+    prepararTelaDeJogo();
+  }
+  relogio = { ligado: false, rodando: false };
+  fimExtra = null;
+  if (p.estado === 'terminada') {
+    const porque = MOTIVOS[p.motivo] || p.motivo;
+    fimExtra = p.vencedor == null ? `Empate (${porque}). 🤝` : p.vencedor === p.minhaCor ? `Você venceu (${porque})! 🏆` : `Você perdeu (${porque}).`;
+  }
+  $('info').textContent = `📨 Correspondência · ${p.branco_nome} (brancas) × ${p.preto_nome} (pretas) · 1 dia por lance`;
+  const u = jogo.history({ verbose: true }).at(-1);
+  ultima = u ? { from: u.from, to: u.to } : null;
+  renderizar();
+  atualizarStatus();
+}
+
+async function enviarLanceCorresp(r) {
+  ativo = false;
+  atualizarStatus();
+  try {
+    corresp = await api(`/corresp/${corresp.id}/lance`, { from: r.from, to: r.to, promotion: r.promotion });
+    avisar('📨 Lance enviado! Agora é a vez do seu oponente.');
+    if (corresp.estado === 'terminada') abrirCorresp(corresp.id);
+    else atualizarStatus();
+  } catch (err) {
+    avisar(err.message);
+    abrirCorresp(corresp.id); // volta para o que está no servidor
+  }
+}
+
+/* ============================================================
    🎯 MISSÕES DIÁRIAS E 🛍️ LOJA
 ============================================================ */
 function mostrarMoedas(n) {
@@ -4100,6 +4301,7 @@ function iniciarAbertura() {
   const cor = $('abertura-cor').value;
   treino = { nome: a.nome, lista: a.lances.split(' '), idx: 0, erros: 0, cor };
   modo = 'abertura';
+  variante = 'normal';
   fenInicial = null;
   jogo = new Chess();
   minhaCor = cor;

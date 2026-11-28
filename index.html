@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
@@ -145,7 +145,17 @@
             <option value="15+10">15 min + 10s</option>
           </select>
         </label>
+        <label>Variante
+          <select id="variante-bot" class="variante-sel">
+            <option value="normal">♟️ Normal</option>
+            <option value="960">🎲 Xadrez 960</option>
+            <option value="reimorro">⛰️ Rei do Morro</option>
+            <option value="3xeques">✅ 3 Xeques</option>
+            <option value="atomico">💥 Atômico</option>
+          </select>
+        </label>
         <button id="btn-iniciar-bot" class="destaque">Começar</button>
+        <small class="nota variante-desc"></small>
       </div>
 
       <div id="opcoes-local" class="opcoes" hidden>
@@ -158,7 +168,17 @@
             <option value="10+0">10 min</option>
           </select>
         </label>
+        <label>Variante
+          <select id="variante-local" class="variante-sel">
+            <option value="normal">♟️ Normal</option>
+            <option value="960">🎲 Xadrez 960</option>
+            <option value="reimorro">⛰️ Rei do Morro</option>
+            <option value="3xeques">✅ 3 Xeques</option>
+            <option value="atomico">💥 Atômico</option>
+          </select>
+        </label>
         <button id="btn-iniciar-local" class="destaque">Começar</button>
+        <small class="nota variante-desc"></small>
       </div>
 
       <div id="opcoes-online" class="opcoes" hidden>
@@ -174,7 +194,17 @@
             </select>
           </label>
           <button id="btn-rapida" class="destaque">⚡ Partida rápida</button>
+          <label>Variante
+            <select id="variante-online" class="variante-sel">
+              <option value="normal">♟️ Normal</option>
+              <option value="960">🎲 Xadrez 960</option>
+              <option value="reimorro">⛰️ Rei do Morro</option>
+              <option value="3xeques">✅ 3 Xeques</option>
+              <option value="atomico">💥 Atômico</option>
+            </select>
+          </label>
           <button id="btn-criar">Criar sala</button>
+          <small class="nota variante-desc"></small>
         </div>
         <span class="ou">ou</span>
         <div class="bloco">
@@ -401,6 +431,10 @@
       <div id="amigos-recebidos"></div>
       <div id="amigos-lista"></div>
       <div id="amigos-enviados"></div>
+
+      <h3>📨 Partidas por correspondência</h3>
+      <small class="nota">Jogue com calma: cada um tem 1 dia para fazer o lance. Desafie um amigo pelo botão 📨 na lista de amigos.</small>
+      <div id="corresp-lista" class="partidas"></div>
 
       <h3>📜 Últimas partidas online</h3>
       <div id="partidas-lista" class="partidas"></div>

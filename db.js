@@ -226,6 +226,22 @@ const ESQUEMA = [
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_bullet INT NOT NULL DEFAULT 0`,
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_blitz INT NOT NULL DEFAULT 0`,
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jogos_rapida INT NOT NULL DEFAULT 0`,
+  // 📨 Partidas por correspondência (1 dia por lance)
+  `CREATE TABLE IF NOT EXISTS corresp (
+    id SERIAL PRIMARY KEY,
+    branco INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    preto INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    branco_nome TEXT NOT NULL,
+    preto_nome TEXT NOT NULL,
+    convidado INT,
+    historico TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT 'convite',
+    vencedor TEXT,
+    motivo TEXT,
+    prazo TIMESTAMPTZ,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   `CREATE TABLE IF NOT EXISTS rush_recordes (
     usuario_id INT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     pontos INT NOT NULL,

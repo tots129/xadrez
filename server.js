@@ -38,7 +38,8 @@ const ESPERA_RECONEXAO_MS = 60_000;
 
 // Só estes arquivos ficam públicos (o server.js, db.js e contas.js, por exemplo, não).
 const ARQUIVOS_PUBLICOS = ['index.html', 'style.css', 'app.js', 'problemas.js', 'aulas.js', 'aberturas.js', 'variantes.js', 'i18n.js',
-  'manifest.json', 'sw.js', 'icone-192.png', 'icone-512.png', 'icone-mascara-512.png'];
+  'manifest.json', 'sw.js', 'icone-192.png', 'icone-512.png', 'icone-mascara-512.png',
+  'robots.txt', 'sitemap.xml'];
 
 /* ============================================================
    QUEM ESTÁ ONLINE (para a lista de amigos)

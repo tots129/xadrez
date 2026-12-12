@@ -828,6 +828,29 @@
   <div id="conexao" role="alert" hidden>⚠️ Conexão perdida. Tentando reconectar...</div>
   <div id="aviso" role="status" aria-live="polite" hidden></div>
 
+  <script>
+    // Nome embaixo dos botões de ícone ao passar o mouse.
+    // O texto vem do "title" (que o app muda e o i18n traduz); copiamos para data-dica,
+    // e durante o hover tiramos o title para o navegador não mostrar o balão dele por cima.
+    (function () {
+      document.querySelectorAll('.config button.icone').forEach(function (b) {
+        var emCima = false;
+        function copiar() {
+          var t = b.getAttribute('title');
+          if (t) b.dataset.dica = t;
+          if (emCima && t !== null) b.removeAttribute('title');
+        }
+        copiar();
+        new MutationObserver(copiar).observe(b, { attributes: true, attributeFilter: ['title'] });
+        function entrar() { emCima = true; copiar(); }
+        function sair() { emCima = false; if (b.dataset.dica && !b.hasAttribute('title')) b.setAttribute('title', b.dataset.dica); }
+        b.addEventListener('pointerenter', entrar);
+        b.addEventListener('pointerleave', sair);
+        b.addEventListener('focus', entrar);
+        b.addEventListener('blur', sair);
+      });
+    })();
+  </script>
   <noscript><p class="sem-js">Ative o JavaScript para jogar xadrez.</p></noscript>
   <script src="/socket.io/socket.io.js" defer></script>
   <script type="module" src="/app.js"></script>
